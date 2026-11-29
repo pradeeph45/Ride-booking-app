@@ -61,10 +61,12 @@ public class BookingService {
     private final TrackingRegistry tracking;
     private final TripMeter meter;
     private final FareSettlement settlement;
+    private final com.ridebooking.booking.application.payments.PaymentService payments;
 
     public BookingService(BookingRepository bookings, BookingStatusChangeRepository history,
                           FareCalculator fares, Clock clock, TransactionTemplate tx, OfferCleanup offerCleanup,
-                          TrackingRegistry tracking, TripMeter meter, FareSettlement settlement) {
+                          TrackingRegistry tracking, TripMeter meter, FareSettlement settlement,
+                          com.ridebooking.booking.application.payments.PaymentService payments) {
         this.bookings = bookings;
         this.history = history;
         this.fares = fares;
@@ -74,6 +76,7 @@ public class BookingService {
         this.tracking = tracking;
         this.meter = meter;
         this.settlement = settlement;
+        this.payments = payments;
     }
 
     /** A price for every service type, so the rider can choose before booking. */
@@ -210,6 +213,8 @@ public class BookingService {
                     .orElseGet(() -> b.complete(driver.id(), now));
         });
         AfterTransaction.onCommit(() -> meter.discard(id));
+        // charge the rider once the fare is really saved. Safe to repeat: a paid trip is never charged again.
+        AfterTransaction.onCommit(() -> payments.collectAfterCompletion(id));
         return done;
     }
 

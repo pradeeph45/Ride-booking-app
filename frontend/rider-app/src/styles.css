@@ -276,3 +276,13 @@ details.coords .row { margin-top: 8px; }
 .star-input button.on { color: #f5a524; }
 .star-input button:focus-visible { outline: 2px solid var(--primary); border-radius: 6px; }
 .rating textarea { width: 100%; resize: vertical; font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg, transparent); color: inherit; }
+
+/* payments and invoices */
+.payment { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2, var(--info-soft)); }
+.payment.paid { border: 1px solid var(--ok, #2e9e5b); }
+.payment.due { border: 1px solid var(--warn, #d98a00); }
+.payment-head { display: flex; align-items: center; gap: 8px; }
+.payment-head .grow { text-align: right; }
+.invoice { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; font-size: 0.9rem; }
+.invoice dt { color: var(--muted); }
+.invoice dd { margin: 0; text-align: right; }

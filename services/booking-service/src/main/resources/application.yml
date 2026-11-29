@@ -47,3 +47,6 @@ ridebooking:
     auth-url: ${AUTH_ISSUER:http://localhost:8081}
     client-id: rb-booking
     client-secret: ${BOOKING_CLIENT_SECRET}   # required; the secret auth-service registered for rb-booking
+  payments:
+    tax-rate: 0                 # share of the tax-inclusive fare that is tax (e.g. 0.05). Finance decides; 0 until set
+    # simulated-decline-over: 300   # SIMULATOR ONLY: declines bigger charges, to try the failure path in a demo

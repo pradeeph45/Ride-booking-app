@@ -89,6 +89,12 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("TRIP_NOT_COMPLETED", e.getMessage()));
     }
 
+    /** Payment opens only after the trip is completed. */
+    @ExceptionHandler(com.ridebooking.booking.domain.PaymentNotAllowedException.class)
+    ResponseEntity<ApiError> paymentNotAllowed(com.ridebooking.booking.domain.PaymentNotAllowedException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("TRIP_NOT_COMPLETED", e.getMessage()));
+    }
+
     /** A rating is final: a second, different answer for the same trip is refused. */
     @ExceptionHandler(AlreadyRatedException.class)
     ResponseEntity<ApiError> alreadyRated(AlreadyRatedException e) {

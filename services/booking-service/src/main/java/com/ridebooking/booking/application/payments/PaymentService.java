@@ -1,0 +1,172 @@
+package com.ridebooking.booking.application.payments;
+
+import com.ridebooking.booking.application.CurrentUser;
+import com.ridebooking.booking.domain.Booking;
+import com.ridebooking.booking.domain.BookingNotFoundException;
+import com.ridebooking.booking.domain.BookingRepository;
+import com.ridebooking.booking.domain.BookingStatus;
+import com.ridebooking.booking.domain.Invoice;
+import com.ridebooking.booking.domain.InvoiceRepository;
+import com.ridebooking.booking.domain.Payment;
+import com.ridebooking.booking.domain.PaymentNotAllowedException;
+import com.ridebooking.booking.domain.PaymentRepository;
+import java.time.Clock;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Charges the rider for a completed trip and issues the invoice.
+ *
+ * <p>Double charges are prevented in layers: one payment row per trip (unique booking id), the same idempotency key
+ * on every call to the provider, and a row lock while the result is recorded. The call to the provider happens
+ * OUTSIDE any database transaction, so a slow provider never holds a lock. The payment and its invoice are written
+ * in one transaction: a paid trip always has an invoice and an invoice never exists for an unpaid trip.
+ *
+ * <p>Every step runs in its own transaction (REQUIRES_NEW) because the automatic charge is started from the
+ * after-commit hook of {@code complete}, where the trip transaction is already over.
+ */
+@Service
+public class PaymentService {
+
+    private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
+
+    private final BookingRepository bookings;
+    private final PaymentRepository payments;
+    private final InvoiceRepository invoices;
+    private final PaymentGateway gateway;
+    private final PaymentProperties props;
+    private final Clock clock;
+    private final TransactionTemplate tx;
+
+    public PaymentService(BookingRepository bookings, PaymentRepository payments, InvoiceRepository invoices,
+                          PaymentGateway gateway, PaymentProperties props, Clock clock, PlatformTransactionManager txManager) {
+        this.bookings = bookings;
+        this.payments = payments;
+        this.invoices = invoices;
+        this.gateway = gateway;
+        this.props = props;
+        this.clock = clock;
+        this.tx = new TransactionTemplate(txManager);
+        this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    public record Outcome(Payment payment, boolean replayed) { }
+
+    /**
+     * Automatic charge right after the trip completes. It never throws: a payment problem must not undo or fail a
+     * trip that really happened. Whatever goes wrong, the rider can retry from the app.
+     */
+    public void collectAfterCompletion(UUID bookingId) {
+        try {
+            settle(bookingId);
+        } catch (RuntimeException e) {
+            log.warn("Automatic payment for booking {} did not finish; the rider can retry", bookingId, e);
+        }
+    }
+
+    /** The rider asks to pay again (after a decline, or because nothing happened). Paying twice is impossible. */
+    public Outcome retry(UUID bookingId, CurrentUser rider) {
+        Booking booking = ownTrip(bookingId, rider);
+        if (booking.getStatus() != BookingStatus.COMPLETED) {
+            throw new PaymentNotAllowedException();
+        }
+        Optional<Payment> existing = payments.findByBookingId(bookingId);
+        if (existing.isPresent() && existing.get().isSettled()) {
+            return new Outcome(existing.get(), true);
+        }
+        return new Outcome(settle(bookingId), false);
+    }
+
+    /** The payment for this trip, if one exists yet. Trips that are not yours look like they do not exist. */
+    public Optional<Payment> paymentFor(UUID bookingId, CurrentUser rider) {
+        ownTrip(bookingId, rider);
+        return payments.findByBookingId(bookingId);
+    }
+
+    public Optional<Invoice> invoiceFor(UUID bookingId, CurrentUser rider) {
+        ownTrip(bookingId, rider);
+        return invoices.findByBookingId(bookingId);
+    }
+
+    public List<Payment> history(CurrentUser rider, int limit) {
+        return payments.findByRiderIdOrderByCreatedAtDesc(rider.id(), PageRequest.of(0, Math.max(1, Math.min(limit, 50))));
+    }
+
+    private Booking ownTrip(UUID bookingId, CurrentUser rider) {
+        return bookings.findById(bookingId).filter(b -> rider.id().equals(b.getRiderId())).orElseThrow(BookingNotFoundException::new);
+    }
+
+    // ---- the charge ---------------------------------------------------------------------------------------
+
+    Payment settle(UUID bookingId) {
+        Payment payment = ensurePayment(bookingId);
+        if (payment.isSettled()) {
+            return payment;
+        }
+        PaymentGateway.Result result;
+        String problem = null;
+        try {
+            result = gateway.charge(new PaymentGateway.ChargeRequest(
+                    payment.getId().toString(), payment.getRiderId(), payment.getAmount(), payment.getCurrency()));
+        } catch (RuntimeException e) {
+            log.warn("Payment provider failed for booking {}; the outcome is unknown", bookingId, e);
+            result = null;
+            problem = "The payment provider could not be reached";
+        }
+        return record(bookingId, result, problem);
+    }
+
+    /** Finds the trip payment, creating it on first use. Two racers: one insert wins, the other reads it. */
+    private Payment ensurePayment(UUID bookingId) {
+        try {
+            return tx.execute(status -> payments.findByBookingId(bookingId).orElseGet(() -> {
+                Booking booking = bookings.findById(bookingId).orElseThrow(BookingNotFoundException::new);
+                if (booking.getStatus() != BookingStatus.COMPLETED) {
+                    throw new PaymentNotAllowedException();
+                }
+                return payments.saveAndFlush(Payment.forTrip(booking, clock.instant()));
+            }));
+        } catch (DataIntegrityViolationException lostRace) {
+            return tx.execute(status -> payments.findByBookingId(bookingId).orElseThrow(() -> lostRace));
+        }
+    }
+
+    /** Writes the provider's answer (and the invoice, on success) under a row lock, so attempts cannot overwrite each other. */
+    private Payment record(UUID bookingId, PaymentGateway.Result result, String problem) {
+        return tx.execute(status -> {
+            Payment payment = payments.lockByBookingId(bookingId).orElseThrow(BookingNotFoundException::new);
+            if (payment.isSettled()) {
+                return payment; // another attempt got there first
+            }
+            var now = clock.instant();
+            switch (result) {
+                case PaymentGateway.Approved a -> {
+                    payment.succeeded(a.reference(), now);
+                    issueInvoice(bookingId);
+                }
+                case PaymentGateway.Declined d -> payment.declined(d.reason(), now);
+                case null -> payment.unknown(problem, now);
+            }
+            return payments.saveAndFlush(payment);
+        });
+    }
+
+    private void issueInvoice(UUID bookingId) {
+        if (invoices.findByBookingId(bookingId).isPresent()) {
+            return;
+        }
+        Booking booking = bookings.findById(bookingId).orElseThrow(BookingNotFoundException::new);
+        invoices.bumpCounter();
+        String number = String.format("INV-%06d", invoices.lastInsertId());
+        invoices.saveAndFlush(Invoice.issue(number, booking, props.taxRate(), clock.instant()));
+    }
+}

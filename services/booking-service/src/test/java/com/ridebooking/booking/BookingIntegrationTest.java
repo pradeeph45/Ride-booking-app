@@ -74,6 +74,12 @@ public abstract class BookingIntegrationTest {
         FakeDriverDirectory fakeDriverDirectory() {
             return new FakeDriverDirectory();
         }
+
+        @Bean
+        @Primary
+        FakePaymentGateway fakePaymentGateway() {
+            return new FakePaymentGateway();
+        }
     }
 
     protected static final String MG_ROAD_TO_KORAMANGALA = """
@@ -90,10 +96,18 @@ public abstract class BookingIntegrationTest {
     @Autowired protected StringRedisTemplate redis;
     @Autowired protected MutableClock clock;
     @Autowired protected FakeDriverDirectory directory;
+    @Autowired protected FakePaymentGateway gateway;
+    @Autowired protected com.ridebooking.booking.domain.PaymentRepository payments;
+    @Autowired protected com.ridebooking.booking.domain.InvoiceRepository invoices;
+    @Autowired protected org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     /** Each test starts from an empty database, an empty Redis and no drivers on the map. */
     @BeforeEach
     void cleanState() {
+        invoices.deleteAll();
+        payments.deleteAll();
+        jdbc.update("UPDATE invoice_counter SET last_number = 0");
+        gateway.clear();
         ratings.deleteAll();
         ratingStats.deleteAll();
         offers.deleteAll();

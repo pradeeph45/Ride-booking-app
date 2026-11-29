@@ -7,6 +7,7 @@ import { haversineKm } from '../map/geo';
 import RouteMap from '../map/RouteMap';
 import { useLiveDriver } from '../tracking/useLiveDriver';
 import { timeAgo } from '../ui/format';
+import PaymentPanel from '../ui/PaymentPanel';
 import { MyRatingBadge, RatingWidget } from '../ui/RatingWidget';
 import StatusPill from '../ui/StatusPill';
 import TripProgress from '../ui/TripProgress';
@@ -163,6 +164,7 @@ export default function Trips() {
           {t.status !== 'CANCELLED' && t.status !== 'EXPIRED' && <TripProgress status={t.status} />}
           {t.status === 'MATCHED' && <div className="alert info">🚗 A driver is on the way to your pickup.</div>}
           {t.status === 'ARRIVED' && <div className="alert ok">📍 Your driver has arrived.</div>}
+          {t.status === 'COMPLETED' && <PaymentPanel bookingId={t.id} />}
           {t.status === 'COMPLETED' && t.driverId && <RatingWidget bookingId={t.id} whom="driver" />}
           {t.status === 'EXPIRED' && (
             <div className="alert info">

@@ -89,6 +89,11 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("TRIP_NOT_COMPLETED", e.getMessage()));
     }
 
+    @ExceptionHandler(com.ridebooking.booking.domain.NotificationNotFoundException.class)
+    ResponseEntity<ApiError> notificationNotFound(com.ridebooking.booking.domain.NotificationNotFoundException e) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiError.of("NOTIFICATION_NOT_FOUND", e.getMessage()));
+    }
+
     /** Payment opens only after the trip is completed. */
     @ExceptionHandler(com.ridebooking.booking.domain.PaymentNotAllowedException.class)
     ResponseEntity<ApiError> paymentNotAllowed(com.ridebooking.booking.domain.PaymentNotAllowedException e) {

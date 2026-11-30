@@ -1,6 +1,7 @@
 package com.ridebooking.booking.application.payments;
 
 import com.ridebooking.booking.application.CurrentUser;
+import com.ridebooking.booking.application.notifications.EventOutbox;
 import com.ridebooking.booking.domain.Booking;
 import com.ridebooking.booking.domain.BookingNotFoundException;
 import com.ridebooking.booking.domain.BookingRepository;
@@ -42,16 +43,18 @@ public class PaymentService {
     private final BookingRepository bookings;
     private final PaymentRepository payments;
     private final InvoiceRepository invoices;
+    private final EventOutbox events;
     private final PaymentGateway gateway;
     private final PaymentProperties props;
     private final Clock clock;
     private final TransactionTemplate tx;
 
     public PaymentService(BookingRepository bookings, PaymentRepository payments, InvoiceRepository invoices,
-                          PaymentGateway gateway, PaymentProperties props, Clock clock, PlatformTransactionManager txManager) {
+                          EventOutbox events, PaymentGateway gateway, PaymentProperties props, Clock clock, PlatformTransactionManager txManager) {
         this.bookings = bookings;
         this.payments = payments;
         this.invoices = invoices;
+        this.events = events;
         this.gateway = gateway;
         this.props = props;
         this.clock = clock;
@@ -147,26 +150,33 @@ public class PaymentService {
             if (payment.isSettled()) {
                 return payment; // another attempt got there first
             }
+            Booking booking = bookings.findById(bookingId).orElseThrow(BookingNotFoundException::new);
             var now = clock.instant();
             switch (result) {
                 case PaymentGateway.Approved a -> {
                     payment.succeeded(a.reference(), now);
-                    issueInvoice(bookingId);
+                    String number = issueInvoice(booking);
+                    events.paymentSucceeded(booking, payment.getAmount(), number);
                 }
-                case PaymentGateway.Declined d -> payment.declined(d.reason(), now);
+                case PaymentGateway.Declined d -> {
+                    payment.declined(d.reason(), now);
+                    events.paymentFailed(booking, payment.getAmount());
+                }
                 case null -> payment.unknown(problem, now);
             }
             return payments.saveAndFlush(payment);
         });
     }
 
-    private void issueInvoice(UUID bookingId) {
-        if (invoices.findByBookingId(bookingId).isPresent()) {
-            return;
+    /** Returns the invoice number; an existing invoice is kept, never reissued. */
+    private String issueInvoice(Booking booking) {
+        var existing = invoices.findByBookingId(booking.getId());
+        if (existing.isPresent()) {
+            return existing.get().getInvoiceNumber();
         }
-        Booking booking = bookings.findById(bookingId).orElseThrow(BookingNotFoundException::new);
         invoices.bumpCounter();
         String number = String.format("INV-%06d", invoices.lastInsertId());
         invoices.saveAndFlush(Invoice.issue(number, booking, props.taxRate(), clock.instant()));
+        return number;
     }
 }

@@ -1,0 +1,65 @@
+package com.ridebooking.booking.application.notifications;
+
+import com.ridebooking.booking.application.notifications.BookingEvent.Type;
+import com.ridebooking.booking.domain.Booking;
+import com.ridebooking.booking.domain.OutboxEvent;
+import com.ridebooking.booking.domain.OutboxRepository;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.util.UUID;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Records "this just happened" in the outbox. It REQUIRES a running transaction: the event must commit or roll back
+ * together with the change it describes, never separately. Calling it outside one fails loudly.
+ */
+@Component
+public class EventOutbox {
+
+    private final OutboxRepository outbox;
+    private final NotificationProperties props;
+    private final Clock clock;
+
+    public EventOutbox(OutboxRepository outbox, NotificationProperties props, Clock clock) {
+        this.outbox = outbox;
+        this.props = props;
+        this.clock = clock;
+    }
+
+    /** A booking just moved to its current status. Statuses nobody needs to hear about (REQUESTED) record nothing. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void statusChanged(Booking b) {
+        Type type = switch (b.getStatus()) {
+            case MATCHED -> Type.RIDE_MATCHED;
+            case ARRIVED -> Type.DRIVER_ARRIVED;
+            case STARTED -> Type.TRIP_STARTED;
+            case COMPLETED -> Type.TRIP_COMPLETED;
+            case CANCELLED -> Type.RIDE_CANCELLED;
+            case EXPIRED -> Type.RIDE_EXPIRED;
+            default -> null;
+        };
+        if (type != null) {
+            save(type, b, type == Type.TRIP_COMPLETED ? b.getFinalFare() : null, null);
+        }
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void paymentSucceeded(Booking b, BigDecimal amount, String invoiceNumber) {
+        save(Type.PAYMENT_SUCCEEDED, b, amount, invoiceNumber);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void paymentFailed(Booking b, BigDecimal amount) {
+        save(Type.PAYMENT_FAILED, b, amount, null);
+    }
+
+    private void save(Type type, Booking b, BigDecimal amount, String invoiceNumber) {
+        UUID id = UUID.randomUUID();
+        var now = clock.instant();
+        BookingEvent event = new BookingEvent(id, type, b.getId(), b.getRiderId(), b.getDriverId(), amount,
+                b.getCurrency(), invoiceNumber, now);
+        outbox.save(OutboxEvent.of(id, props.topic(), b.getId().toString(), event.toJson(), now));
+    }
+}

@@ -9,6 +9,13 @@ spring:
     url: ${BOOKING_DB_URL:jdbc:mysql://localhost:3307/rb_booking?preserveInstants=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
     username: ${BOOKING_DB_USER:rb_app}
     password: ${BOOKING_DB_PASSWORD}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    producer:
+      acks: all
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -50,3 +57,10 @@ ridebooking:
   payments:
     tax-rate: 0                 # share of the tax-inclusive fare that is tax (e.g. 0.05). Finance decides; 0 until set
     # simulated-decline-over: 300   # SIMULATOR ONLY: declines bigger charges, to try the failure path in a demo
+  notifications:
+    kafka: true                 # off in tests without a broker: events are still written to the outbox
+    topic: booking-events
+    relay-interval: 1s          # how often unpublished events are sent to Kafka
+    batch-size: 20
+    send-timeout: 5s
+    retention: 7d               # published outbox rows are deleted after this

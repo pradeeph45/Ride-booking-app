@@ -6,6 +6,7 @@ import Home from './pages/Home';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import { initialsOf, roleLabel } from './ui/format';
+import NotificationBell from './ui/NotificationBell';
 
 // The map library is large, so the pages that use it load on demand: logging in stays fast.
 const Book = lazy(() => import('./pages/Book'));
@@ -50,6 +51,7 @@ function Header() {
               <NavLink to="/trips">Trips</NavLink>
             </nav>
             <div className="userbox">
+              <NotificationBell />
               <span className="avatar" title={`${profile.email} · ${roleLabel(profile.role)}`}>{initialsOf(profile.email)}</span>
               <button className="btn ghost sm" onClick={signOut}>Log out</button>
             </div>

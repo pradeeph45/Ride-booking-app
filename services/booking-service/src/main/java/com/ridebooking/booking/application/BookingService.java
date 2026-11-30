@@ -62,11 +62,13 @@ public class BookingService {
     private final TripMeter meter;
     private final FareSettlement settlement;
     private final com.ridebooking.booking.application.payments.PaymentService payments;
+    private final com.ridebooking.booking.application.notifications.EventOutbox events;
 
     public BookingService(BookingRepository bookings, BookingStatusChangeRepository history,
                           FareCalculator fares, Clock clock, TransactionTemplate tx, OfferCleanup offerCleanup,
                           TrackingRegistry tracking, TripMeter meter, FareSettlement settlement,
-                          com.ridebooking.booking.application.payments.PaymentService payments) {
+                          com.ridebooking.booking.application.payments.PaymentService payments,
+                          com.ridebooking.booking.application.notifications.EventOutbox events) {
         this.bookings = bookings;
         this.history = history;
         this.fares = fares;
@@ -77,6 +79,7 @@ public class BookingService {
         this.meter = meter;
         this.settlement = settlement;
         this.payments = payments;
+        this.events = events;
     }
 
     /** A price for every service type, so the rider can choose before booking. */
@@ -273,6 +276,7 @@ public class BookingService {
         }
         Booking saved = bookings.saveAndFlush(booking);
         history.save(BookingStatusChange.of(saved.getId(), before, saved.getStatus(), actorId, now));
+        events.statusChanged(saved); // same transaction: the announcement exists if and only if the change committed
         // tell the live-tracking service once (and only if) the change is really committed
         AfterTransaction.onCommit(() -> tracking.publish(saved));
         return saved;

@@ -41,13 +41,14 @@ import org.testcontainers.mysql.MySQLContainer;
 @SpringBootTest(properties = {
         "BOOKING_DB_PASSWORD=overridden-by-testcontainers",
         "BOOKING_CLIENT_SECRET=unused-in-tests",
-        "ridebooking.matching.enabled=false"})
+        "ridebooking.matching.enabled=false",
+        "ridebooking.notifications.kafka=false"})
 @AutoConfigureMockMvc
 @Import(BookingIntegrationTest.Infrastructure.class)
 public abstract class BookingIntegrationTest {
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class Infrastructure {
+    public static class Infrastructure {
         @Bean
         @ServiceConnection
         MySQLContainer mysql() {
@@ -100,10 +101,14 @@ public abstract class BookingIntegrationTest {
     @Autowired protected com.ridebooking.booking.domain.PaymentRepository payments;
     @Autowired protected com.ridebooking.booking.domain.InvoiceRepository invoices;
     @Autowired protected org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired protected com.ridebooking.booking.domain.OutboxRepository outbox;
+    @Autowired protected com.ridebooking.booking.domain.NotificationRepository notifications;
 
     /** Each test starts from an empty database, an empty Redis and no drivers on the map. */
     @BeforeEach
     void cleanState() {
+        notifications.deleteAll();
+        outbox.deleteAll();
         invoices.deleteAll();
         payments.deleteAll();
         jdbc.update("UPDATE invoice_counter SET last_number = 0");

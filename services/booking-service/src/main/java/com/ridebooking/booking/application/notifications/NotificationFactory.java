@@ -33,6 +33,7 @@ public final class NotificationFactory {
             case RIDE_EXPIRED -> out.add(rider(e, "No driver found", "No driver accepted your ride. Please try again."));
             case PAYMENT_SUCCEEDED -> out.add(rider(e, "Payment received",
                     money(e) + " paid." + (e.invoiceNumber() == null ? "" : " Invoice " + e.invoiceNumber() + " is ready.")));
+            case PAYMENT_REFUNDED -> out.add(rider(e, "Refund issued", money(e) + " is on its way back to you."));
             case PAYMENT_FAILED -> out.add(rider(e, "Payment failed", "We could not charge " + money(e) + ". Open the trip to try again."));
         }
         return out;

@@ -16,7 +16,16 @@ public interface PaymentGateway {
 
     Result charge(ChargeRequest request);
 
+    /**
+     * Returns money for an earlier charge. Same idempotency rule as a charge: the same key never refunds twice, and a
+     * throwing gateway means "outcome unknown", not "declined".
+     */
+    Result refund(RefundRequest request);
+
     record ChargeRequest(String idempotencyKey, UUID riderId, BigDecimal amount, String currency) { }
+
+    /** {@code chargeReference} is the provider's reference from the approved charge being refunded. */
+    record RefundRequest(String idempotencyKey, String chargeReference, BigDecimal amount, String currency) { }
 
     sealed interface Result permits Approved, Declined { }
 

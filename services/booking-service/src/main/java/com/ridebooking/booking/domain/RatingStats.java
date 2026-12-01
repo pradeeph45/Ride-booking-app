@@ -27,7 +27,9 @@ public class RatingStats {
         // for JPA
     }
 
+    public UUID getUserId() { return userId; }
     public int getCount() { return count; }
+    public int getSum() { return sum; }
 
     /** Average to two decimals, or null when nobody has rated this user yet. */
     public BigDecimal average() {

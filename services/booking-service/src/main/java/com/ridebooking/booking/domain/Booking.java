@@ -100,6 +100,14 @@ public class Booking {
     @Column(name = "dispatch_after")
     private Instant dispatchAfter;
 
+    /** When a driver was assigned; the cancellation grace period counts from here. */
+    @Column(name = "matched_at")
+    private Instant matchedAt;
+
+    /** What the rider owes for cancelling (set only when they cancelled after a driver was committed). */
+    @Column(name = "cancellation_fee", precision = 10, scale = 2)
+    private BigDecimal cancellationFee;
+
     @Version
     private long version;
 
@@ -148,6 +156,7 @@ public class Booking {
         }
         moveTo(BookingStatus.MATCHED, now);
         this.driverId = driver;
+        this.matchedAt = now;
         return true;
     }
 
@@ -185,10 +194,19 @@ public class Booking {
 
     /** Retry-safe: cancelling something already cancelled is a no-op. The owner check still applies first. */
     public boolean cancelByRider(UUID rider, Instant now) {
+        return cancelByRider(rider, now, BigDecimal.ZERO);
+    }
+
+    /** As above, recording the fee the rider owes. The fee is set only by the call that really cancels; a repeat never changes it. */
+    public boolean cancelByRider(UUID rider, Instant now, BigDecimal fee) {
         if (!riderId.equals(rider)) {
             throw new BookingAccessDeniedException("Not your booking");
         }
-        return moveToUnlessAlready(BookingStatus.CANCELLED, now);
+        boolean changed = moveToUnlessAlready(BookingStatus.CANCELLED, now);
+        if (changed && fee != null && fee.signum() > 0) {
+            this.cancellationFee = fee;
+        }
+        return changed;
     }
 
     /** The search window ran out with no driver. Retry-safe; only possible while still REQUESTED. */
@@ -245,6 +263,8 @@ public class Booking {
     public String getCurrency() { return currency; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
+    public Instant getMatchedAt() { return matchedAt; }
+    public BigDecimal getCancellationFee() { return cancellationFee; }
     public Instant getDispatchAfter() { return dispatchAfter; }
     public String getIdempotencyKey() { return idempotencyKey; }
     public String getRequestFingerprint() { return requestFingerprint; }

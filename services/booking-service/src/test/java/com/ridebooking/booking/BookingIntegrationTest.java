@@ -100,6 +100,7 @@ public abstract class BookingIntegrationTest {
     @Autowired protected FakePaymentGateway gateway;
     @Autowired protected com.ridebooking.booking.domain.PaymentRepository payments;
     @Autowired protected com.ridebooking.booking.domain.InvoiceRepository invoices;
+    @Autowired protected com.ridebooking.booking.domain.RefundRepository refunds;
     @Autowired protected org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired protected com.ridebooking.booking.domain.OutboxRepository outbox;
     @Autowired protected com.ridebooking.booking.domain.NotificationRepository notifications;
@@ -108,6 +109,7 @@ public abstract class BookingIntegrationTest {
     @BeforeEach
     void cleanState() {
         notifications.deleteAll();
+        refunds.deleteAll();
         outbox.deleteAll();
         invoices.deleteAll();
         payments.deleteAll();
@@ -124,6 +126,10 @@ public abstract class BookingIntegrationTest {
 
     protected static RequestPostProcessor rider(UUID id) {
         return user(id, "RIDER");
+    }
+
+    protected static RequestPostProcessor admin(UUID id) {
+        return user(id, "ADMIN");
     }
 
     protected static RequestPostProcessor driver(UUID id) {

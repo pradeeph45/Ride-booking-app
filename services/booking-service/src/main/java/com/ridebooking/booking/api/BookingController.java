@@ -70,6 +70,13 @@ public class BookingController {
         return BookingResponse.from(service.cancel(id, CurrentUser.from(jwt)));
     }
 
+    /** What cancelling would cost right now (0 = free), so the app can warn the rider before they confirm. */
+    @GetMapping("/{id}/cancellation-fee")
+    public java.util.Map<String, Object> cancellationFee(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        java.math.BigDecimal fee = service.cancellationFeeQuote(id, CurrentUser.from(jwt));
+        return java.util.Map.of("fee", fee, "free", fee.signum() == 0);
+    }
+
     // ---- both ----------------------------------------------------------------------------------
 
     @GetMapping("/{id}")

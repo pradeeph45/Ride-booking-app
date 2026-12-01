@@ -16,6 +16,12 @@ public class SimulatedPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public Result refund(RefundRequest request) {
+        String key = request.idempotencyKey();
+        return new Approved("SIM-RF-" + key.substring(0, Math.min(8, key.length())));
+    }
+
+    @Override
     public Result charge(ChargeRequest request) {
         if (props.simulatedDeclineOver() != null && request.amount().compareTo(props.simulatedDeclineOver()) > 0) {
             return new Declined("Declined by the simulated provider");

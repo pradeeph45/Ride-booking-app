@@ -9,6 +9,7 @@ import com.ridebooking.booking.domain.BookingStatus;
 import com.ridebooking.booking.domain.Invoice;
 import com.ridebooking.booking.domain.InvoiceRepository;
 import com.ridebooking.booking.domain.Payment;
+import com.ridebooking.booking.domain.PaymentKind;
 import com.ridebooking.booking.domain.PaymentNotAllowedException;
 import com.ridebooking.booking.domain.PaymentRepository;
 import java.time.Clock;
@@ -65,7 +66,7 @@ public class PaymentService {
     public record Outcome(Payment payment, boolean replayed) { }
 
     /**
-     * Automatic charge right after the trip completes. It never throws: a payment problem must not undo or fail a
+     * Automatic charge right after the trip completes (or a ride is cancelled with a fee). It never throws: a payment problem must not undo or fail a
      * trip that really happened. Whatever goes wrong, the rider can retry from the app.
      */
     public void collectAfterCompletion(UUID bookingId) {
@@ -79,7 +80,7 @@ public class PaymentService {
     /** The rider asks to pay again (after a decline, or because nothing happened). Paying twice is impossible. */
     public Outcome retry(UUID bookingId, CurrentUser rider) {
         Booking booking = ownTrip(bookingId, rider);
-        if (booking.getStatus() != BookingStatus.COMPLETED) {
+        if (!isPayable(booking)) {
             throw new PaymentNotAllowedException();
         }
         Optional<Payment> existing = payments.findByBookingId(bookingId);
@@ -108,6 +109,12 @@ public class PaymentService {
         return bookings.findById(bookingId).filter(b -> rider.id().equals(b.getRiderId())).orElseThrow(BookingNotFoundException::new);
     }
 
+    /** A completed trip owes its fare; a cancelled ride owes its cancellation fee, if it has one. */
+    private static boolean isPayable(Booking b) {
+        return b.getStatus() == BookingStatus.COMPLETED
+                || b.getStatus() == BookingStatus.CANCELLED && b.getCancellationFee() != null && b.getCancellationFee().signum() > 0;
+    }
+
     // ---- the charge ---------------------------------------------------------------------------------------
 
     Payment settle(UUID bookingId) {
@@ -133,10 +140,13 @@ public class PaymentService {
         try {
             return tx.execute(status -> payments.findByBookingId(bookingId).orElseGet(() -> {
                 Booking booking = bookings.findById(bookingId).orElseThrow(BookingNotFoundException::new);
-                if (booking.getStatus() != BookingStatus.COMPLETED) {
+                if (!isPayable(booking)) {
                     throw new PaymentNotAllowedException();
                 }
-                return payments.saveAndFlush(Payment.forTrip(booking, clock.instant()));
+                Payment p = booking.getStatus() == BookingStatus.COMPLETED
+                        ? Payment.forTrip(booking, clock.instant())
+                        : Payment.forCancellationFee(booking, clock.instant());
+                return payments.saveAndFlush(p);
             }));
         } catch (DataIntegrityViolationException lostRace) {
             return tx.execute(status -> payments.findByBookingId(bookingId).orElseThrow(() -> lostRace));
@@ -155,7 +165,8 @@ public class PaymentService {
             switch (result) {
                 case PaymentGateway.Approved a -> {
                     payment.succeeded(a.reference(), now);
-                    String number = issueInvoice(booking);
+                    // only a trip fare is invoiced; a cancellation fee is shown on the payment itself
+                    String number = payment.getKind() == PaymentKind.TRIP_FARE ? issueInvoice(booking) : null;
                     events.paymentSucceeded(booking, payment.getAmount(), number);
                 }
                 case PaymentGateway.Declined d -> {

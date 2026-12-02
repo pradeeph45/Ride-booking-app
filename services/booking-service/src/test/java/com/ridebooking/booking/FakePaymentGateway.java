@@ -16,6 +16,8 @@ public class FakePaymentGateway implements PaymentGateway {
     private volatile Mode mode = Mode.APPROVE;
     private final Map<String, String> approvedByKey = new ConcurrentHashMap<>();
     private final AtomicInteger calls = new AtomicInteger();
+    private final Map<String, String> refundedByKey = new ConcurrentHashMap<>();
+    private final AtomicInteger refundCalls = new AtomicInteger();
 
     public void mode(Mode mode) {
         this.mode = mode;
@@ -31,10 +33,31 @@ public class FakePaymentGateway implements PaymentGateway {
         return approvedByKey.size();
     }
 
+    /** How many different refunds the provider really made (same key twice is one refund). */
+    public int distinctRefunds() {
+        return refundedByKey.size();
+    }
+
+    public int refundCalls() {
+        return refundCalls.get();
+    }
+
     public void clear() {
+        refundedByKey.clear();
+        refundCalls.set(0);
         mode = Mode.APPROVE;
         approvedByKey.clear();
         calls.set(0);
+    }
+
+    @Override
+    public Result refund(RefundRequest request) {
+        refundCalls.incrementAndGet();
+        return switch (mode) {
+            case DOWN -> throw new IllegalStateException("provider unreachable");
+            case DECLINE -> new Declined("Refund refused");
+            case APPROVE -> new Approved(refundedByKey.computeIfAbsent(request.idempotencyKey(), k -> "FAKE-RF-" + k.substring(0, 8)));
+        };
     }
 
     @Override

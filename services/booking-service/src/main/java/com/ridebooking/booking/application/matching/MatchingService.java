@@ -8,7 +8,9 @@ import com.ridebooking.booking.domain.RideOfferRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -43,9 +45,12 @@ public class MatchingService {
     private final Clock clock;
     private final TransactionTemplate tx;
     private final BookingService bookingService;
+    private final com.ridebooking.booking.domain.RatingStatsRepository ratingStats;
+    private final RankingProperties ranking;
 
     public MatchingService(BookingService bookingService, BookingRepository bookings, RideOfferRepository offers, DriverDirectory directory,
-                           DriverReservations reservations, MatchingProperties props, Clock clock, TransactionTemplate tx) {
+                           DriverReservations reservations, MatchingProperties props, Clock clock, TransactionTemplate tx,
+                           com.ridebooking.booking.domain.RatingStatsRepository ratingStats, RankingProperties ranking) {
         this.bookings = bookings;
         this.offers = offers;
         this.directory = directory;
@@ -54,6 +59,8 @@ public class MatchingService {
         this.clock = clock;
         this.tx = tx;
         this.bookingService = bookingService;
+        this.ratingStats = ratingStats;
+        this.ranking = ranking;
     }
 
     /** One matching pass: expire stale offers, then offer every waiting ride to a driver. Returns offers created. */
@@ -104,8 +111,9 @@ public class MatchingService {
 
     private boolean offerToNearestFreeDriver(Booking candidate) {
         // 1) the slow network call, with NO lock held
-        List<NearbyDriver> nearby = directory.nearby(candidate.getServiceType(), candidate.getPickup().lat(),
+        List<NearbyDriver> found = directory.nearby(candidate.getServiceType(), candidate.getPickup().lat(),
                 candidate.getPickup().lng(), props.radiusKm(), props.candidateLimit());
+        List<NearbyDriver> nearby = rankByRating(found);
 
         // 2) one short transaction decides and writes
         Boolean offered = tx.execute(status -> {
@@ -134,6 +142,25 @@ public class MatchingService {
             return false;
         });
         return Boolean.TRUE.equals(offered);
+    }
+
+    /**
+     * Better-rated drivers move up and very low-rated ones drop out (see DriverRanking). If the ratings cannot be read
+     * the order stays nearest-first: a ratings problem must never stop rides being offered.
+     */
+    private List<NearbyDriver> rankByRating(List<NearbyDriver> nearby) {
+        if (nearby.isEmpty() || !ranking.enabled()) {
+            return nearby;
+        }
+        try {
+            Map<UUID, DriverRanking.DriverRating> ratings = new HashMap<>();
+            ratingStats.findAllById(nearby.stream().map(NearbyDriver::driverId).toList())
+                    .forEach(s -> ratings.put(s.getUserId(), new DriverRanking.DriverRating(s.getCount(), s.getSum())));
+            return DriverRanking.rank(nearby, ratings, ranking);
+        } catch (RuntimeException e) {
+            log.warn("Could not read driver ratings; offering by distance only", e);
+            return nearby;
+        }
     }
 
     private void postpone(UUID bookingId) {

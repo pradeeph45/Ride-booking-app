@@ -16,7 +16,7 @@ public record BookingEvent(UUID eventId, Type type, UUID bookingId, UUID riderId
 
     public enum Type {
         RIDE_MATCHED, DRIVER_ARRIVED, TRIP_STARTED, TRIP_COMPLETED, RIDE_CANCELLED, RIDE_EXPIRED,
-        PAYMENT_SUCCEEDED, PAYMENT_FAILED
+        PAYMENT_SUCCEEDED, PAYMENT_FAILED, PAYMENT_REFUNDED
     }
 
     public String toJson() {

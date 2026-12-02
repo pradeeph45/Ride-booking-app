@@ -40,6 +40,14 @@ public class Payment {
     @Column(nullable = false, length = 12)
     private PaymentStatus status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private PaymentKind kind = PaymentKind.TRIP_FARE;
+
+    /** Money returned to the rider, plus any refund still in flight (held back so it cannot be refunded twice). */
+    @Column(name = "refunded_amount", nullable = false, precision = 10, scale = 2)
+    private BigDecimal refundedAmount = BigDecimal.ZERO;
+
     @Column(nullable = false)
     private int attempts;
 
@@ -74,6 +82,45 @@ public class Payment {
         p.createdAt = now;
         p.updatedAt = now;
         return p;
+    }
+
+    /** A charge for the fee a rider owes after cancelling a ride a driver had committed to. */
+    public static Payment forCancellationFee(Booking booking, Instant now) {
+        if (booking.getStatus() != BookingStatus.CANCELLED || booking.getCancellationFee() == null
+                || booking.getCancellationFee().signum() <= 0) {
+            throw new IllegalStateException("Only a cancelled ride with a fee can be charged a cancellation fee");
+        }
+        Payment p = new Payment();
+        p.id = UUID.randomUUID();
+        p.bookingId = booking.getId();
+        p.riderId = booking.getRiderId();
+        p.amount = booking.getCancellationFee();
+        p.currency = booking.getCurrency();
+        p.kind = PaymentKind.CANCELLATION_FEE;
+        p.status = PaymentStatus.PENDING;
+        p.createdAt = now;
+        p.updatedAt = now;
+        return p;
+    }
+
+    /** How much can still be refunded: what was charged, less what has been (or is being) returned. Zero unless paid. */
+    public BigDecimal refundable() {
+        return status == PaymentStatus.SUCCEEDED ? amount.subtract(refundedAmount) : BigDecimal.ZERO;
+    }
+
+    /** Holds the money back for a refund about to be sent to the provider. */
+    public void reserveRefund(BigDecimal part, Instant now) {
+        if (part.signum() <= 0 || part.compareTo(refundable()) > 0) {
+            throw new IllegalStateException("Refund exceeds what is refundable");
+        }
+        refundedAmount = refundedAmount.add(part);
+        updatedAt = now;
+    }
+
+    /** The provider refused the refund: the money is refundable again. */
+    public void releaseRefund(BigDecimal part, Instant now) {
+        refundedAmount = refundedAmount.subtract(part).max(BigDecimal.ZERO);
+        updatedAt = now;
     }
 
     /** Records a successful charge. A payment that already succeeded never changes again. */
@@ -127,6 +174,8 @@ public class Payment {
     public BigDecimal getAmount() { return amount; }
     public String getCurrency() { return currency; }
     public PaymentStatus getStatus() { return status; }
+    public PaymentKind getKind() { return kind; }
+    public BigDecimal getRefundedAmount() { return refundedAmount; }
     public int getAttempts() { return attempts; }
     public String getProviderRef() { return providerRef; }
     public String getFailureReason() { return failureReason; }

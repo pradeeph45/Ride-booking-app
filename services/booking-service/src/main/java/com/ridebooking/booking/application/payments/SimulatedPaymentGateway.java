@@ -1,5 +1,6 @@
 package com.ridebooking.booking.application.payments;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -7,12 +8,19 @@ import org.springframework.stereotype.Component;
  * failure path). Same idempotency key, same answer, like a real provider. Replace with a real adapter for production.
  */
 @Component
+@ConditionalOnProperty(name = "ridebooking.payments.provider", havingValue = "simulated", matchIfMissing = true)
 public class SimulatedPaymentGateway implements PaymentGateway {
 
     private final PaymentProperties props;
 
     public SimulatedPaymentGateway(PaymentProperties props) {
         this.props = props;
+    }
+
+    @Override
+    public Result refund(RefundRequest request) {
+        String key = request.idempotencyKey();
+        return new Approved("SIM-RF-" + key.substring(0, Math.min(8, key.length())));
     }
 
     @Override

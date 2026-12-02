@@ -55,6 +55,11 @@ public class EventOutbox {
         save(Type.PAYMENT_FAILED, b, amount, null);
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void paymentRefunded(Booking b, BigDecimal amount) {
+        save(Type.PAYMENT_REFUNDED, b, amount, null);
+    }
+
     private void save(Type type, Booking b, BigDecimal amount, String invoiceNumber) {
         UUID id = UUID.randomUUID();
         var now = clock.instant();

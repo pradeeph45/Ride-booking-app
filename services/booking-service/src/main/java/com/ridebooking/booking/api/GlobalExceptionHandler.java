@@ -100,6 +100,11 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("TRIP_NOT_COMPLETED", e.getMessage()));
     }
 
+    @ExceptionHandler(com.ridebooking.booking.domain.RefundNotAllowedException.class)
+    ResponseEntity<ApiError> refundNotAllowed(com.ridebooking.booking.domain.RefundNotAllowedException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("REFUND_NOT_ALLOWED", e.getMessage()));
+    }
+
     /** A rating is final: a second, different answer for the same trip is refused. */
     @ExceptionHandler(AlreadyRatedException.class)
     ResponseEntity<ApiError> alreadyRated(AlreadyRatedException e) {

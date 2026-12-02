@@ -48,6 +48,13 @@ ridebooking:
     offer-ttl: 15s              # how long a driver has to answer an offer
     radius-km: 8
     candidate-limit: 10
+    ranking:                    # how nearby drivers are ordered before a ride is offered
+      enabled: true             # false: plain nearest-first
+      km-per-star: 1.0          # extra km of pickup distance one star is worth
+      prior-mean: 4.5           # drivers with few ratings are pulled toward this average
+      prior-weight: 5           # ...as if they already had this many ratings at the prior mean
+      min-average: 0            # drivers with a plain average below this get no offers; 0 = rule off
+      min-count: 5              # the minimum rule applies only after this many ratings
     unmatched-timeout: 3m       # no driver accepted in this time: the ride is closed as EXPIRED
     retry-delay: 5s             # wait before searching again when nobody suitable was found
     driver-service-url: ${DRIVER_SERVICE_URL:http://localhost:8083}
@@ -55,8 +62,25 @@ ridebooking:
     client-id: rb-booking
     client-secret: ${BOOKING_CLIENT_SECRET}   # required; the secret auth-service registered for rb-booking
   payments:
+    provider: simulated         # simulated (dev, approves everything) or stripe
+    stripe:                     # used only when provider=stripe
+      secret-key: ${STRIPE_SECRET_KEY:}   # required then; from the environment only, never write a key in this file
+      base-url: https://api.stripe.com
+      connect-timeout: 3s
+      read-timeout: 15s
     tax-rate: 0                 # share of the tax-inclusive fare that is tax (e.g. 0.05). Finance decides; 0 until set
+    reconcile:                  # finishes payments/refunds left PENDING when the provider was down
+      enabled: true
+      interval: 1m
+      min-age: 2m               # only items unchanged this long are retried
+      batch-size: 50
+      max-age: 20h              # older items are not retried automatically (providers forget idempotency keys after ~24h)
+      max-payment-attempts: 10  # after this many tries a payment is left for a person (logged as an error)
     # simulated-decline-over: 300   # SIMULATOR ONLY: declines bigger charges, to try the failure path in a demo
+  cancellation:                 # what a rider pays to cancel once a driver is committed. Finance decides; both 0 (free) until set
+    grace-period: 2m            # cancelling this soon after a driver was matched is always free
+    fee-matched: 0              # after the grace period, while the driver is on the way
+    fee-arrived: 0              # once the driver has reached the pickup
   notifications:
     kafka: true                 # off in tests without a broker: events are still written to the outbox
     topic: booking-events

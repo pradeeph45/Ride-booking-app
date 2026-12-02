@@ -63,12 +63,14 @@ public class BookingService {
     private final FareSettlement settlement;
     private final com.ridebooking.booking.application.payments.PaymentService payments;
     private final com.ridebooking.booking.application.notifications.EventOutbox events;
+    private final CancellationProperties cancellation;
 
     public BookingService(BookingRepository bookings, BookingStatusChangeRepository history,
                           FareCalculator fares, Clock clock, TransactionTemplate tx, OfferCleanup offerCleanup,
                           TrackingRegistry tracking, TripMeter meter, FareSettlement settlement,
                           com.ridebooking.booking.application.payments.PaymentService payments,
-                          com.ridebooking.booking.application.notifications.EventOutbox events) {
+                          com.ridebooking.booking.application.notifications.EventOutbox events,
+                          CancellationProperties cancellation) {
         this.bookings = bookings;
         this.history = history;
         this.fares = fares;
@@ -80,6 +82,7 @@ public class BookingService {
         this.settlement = settlement;
         this.payments = payments;
         this.events = events;
+        this.cancellation = cancellation;
     }
 
     /** A price for every service type, so the rider can choose before booking. */
@@ -180,7 +183,21 @@ public class BookingService {
         Booking booking = bookings.findById(id).filter(b -> b.getRiderId().equals(rider.id()))
                 .orElseThrow(BookingNotFoundException::new);
         offerCleanup.cancelPendingFor(id); // lock any live offer FIRST (offer, then booking: the same order accept uses)
-        return change(booking, rider.id(), (b, now) -> b.cancelByRider(rider.id(), now));
+        Booking cancelled = change(booking, rider.id(),
+                (b, now) -> b.cancelByRider(rider.id(), now, CancellationPolicy.feeFor(b, now, cancellation)));
+        if (cancelled.getCancellationFee() != null) {
+            // charge the fee once the cancellation is really saved. Never throws; the rider can retry from the app.
+            AfterTransaction.onCommit(() -> payments.collectAfterCompletion(id));
+        }
+        return cancelled;
+    }
+
+    /** What cancelling would cost the rider right now, so the app can warn before they confirm. Zero means free. */
+    @Transactional(readOnly = true)
+    public java.math.BigDecimal cancellationFeeQuote(UUID id, CurrentUser rider) {
+        Booking booking = bookings.findById(id).filter(b -> b.getRiderId().equals(rider.id()))
+                .orElseThrow(BookingNotFoundException::new);
+        return CancellationPolicy.feeFor(booking, clock.instant(), cancellation);
     }
 
     @Transactional

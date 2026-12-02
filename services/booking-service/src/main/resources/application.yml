@@ -62,7 +62,20 @@ ridebooking:
     client-id: rb-booking
     client-secret: ${BOOKING_CLIENT_SECRET}   # required; the secret auth-service registered for rb-booking
   payments:
+    provider: simulated         # simulated (dev, approves everything) or stripe
+    stripe:                     # used only when provider=stripe
+      secret-key: ${STRIPE_SECRET_KEY:}   # required then; from the environment only, never write a key in this file
+      base-url: https://api.stripe.com
+      connect-timeout: 3s
+      read-timeout: 15s
     tax-rate: 0                 # share of the tax-inclusive fare that is tax (e.g. 0.05). Finance decides; 0 until set
+    reconcile:                  # finishes payments/refunds left PENDING when the provider was down
+      enabled: true
+      interval: 1m
+      min-age: 2m               # only items unchanged this long are retried
+      batch-size: 50
+      max-age: 20h              # older items are not retried automatically (providers forget idempotency keys after ~24h)
+      max-payment-attempts: 10  # after this many tries a payment is left for a person (logged as an error)
     # simulated-decline-over: 300   # SIMULATOR ONLY: declines bigger charges, to try the failure path in a demo
   cancellation:                 # what a rider pays to cancel once a driver is committed. Finance decides; both 0 (free) until set
     grace-period: 2m            # cancelling this soon after a driver was matched is always free

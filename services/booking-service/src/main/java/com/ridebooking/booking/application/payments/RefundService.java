@@ -8,7 +8,11 @@ import com.ridebooking.booking.domain.Booking;
 import com.ridebooking.booking.domain.BookingAccessDeniedException;
 import com.ridebooking.booking.domain.BookingNotFoundException;
 import com.ridebooking.booking.domain.BookingRepository;
+import com.ridebooking.booking.domain.CreditNote;
+import com.ridebooking.booking.domain.CreditNoteRepository;
+import com.ridebooking.booking.domain.InvoiceRepository;
 import com.ridebooking.booking.domain.Payment;
+import com.ridebooking.booking.domain.PaymentKind;
 import com.ridebooking.booking.domain.PaymentRepository;
 import com.ridebooking.booking.domain.Refund;
 import com.ridebooking.booking.domain.RefundNotAllowedException;
@@ -44,16 +48,21 @@ public class RefundService {
     private final BookingRepository bookings;
     private final PaymentRepository payments;
     private final RefundRepository refunds;
+    private final InvoiceRepository invoices;
+    private final CreditNoteRepository creditNotes;
     private final EventOutbox events;
     private final PaymentGateway gateway;
     private final Clock clock;
     private final TransactionTemplate tx;
 
-    public RefundService(BookingRepository bookings, PaymentRepository payments, RefundRepository refunds, EventOutbox events,
+    public RefundService(BookingRepository bookings, PaymentRepository payments, RefundRepository refunds,
+                         InvoiceRepository invoices, CreditNoteRepository creditNotes, EventOutbox events,
                          PaymentGateway gateway, Clock clock, PlatformTransactionManager txManager) {
         this.bookings = bookings;
         this.payments = payments;
         this.refunds = refunds;
+        this.invoices = invoices;
+        this.creditNotes = creditNotes;
         this.events = events;
         this.gateway = gateway;
         this.clock = clock;
@@ -89,6 +98,41 @@ public class RefundService {
             refund = send(refund, reserved.chargeReference());
         }
         return new Outcome(refund, reserved.replayed());
+    }
+
+    /**
+     * Asks the provider again about a refund that is still PENDING (used by the reconciliation job). The provider gets
+     * the same key as before, so this can never refund twice. A refund that already has an outcome is returned as is.
+     */
+    Refund resend(UUID refundId) {
+        Refund refund = refunds.findById(refundId).orElseThrow();
+        if (refund.getStatus() != RefundStatus.PENDING) {
+            return refund;
+        }
+        Payment payment = payments.findById(refund.getPaymentId()).orElseThrow();
+        return send(refund, payment.getProviderRef());
+    }
+
+    /** The credit notes on a trip, for the rider of that trip. */
+    public List<CreditNote> creditNotesFor(UUID bookingId, CurrentUser rider) {
+        bookings.findById(bookingId).filter(b -> rider.id().equals(b.getRiderId())).orElseThrow(BookingNotFoundException::new);
+        return creditNotes.findByBookingIdOrderByIssuedAtAsc(bookingId);
+    }
+
+    /**
+     * Inside the same transaction as the refund's result, so a succeeded refund on an invoiced trip always has its
+     * credit note and a credit note never exists for a refund that did not succeed. A cancellation fee has no
+     * invoice, so it has no credit note either.
+     */
+    private void issueCreditNote(Payment payment, Refund refund, java.time.Instant now) {
+        if (payment.getKind() != PaymentKind.TRIP_FARE || creditNotes.findByRefundId(refund.getId()).isPresent()) {
+            return;
+        }
+        invoices.findByBookingId(refund.getBookingId()).ifPresent(invoice -> {
+            creditNotes.bumpCounter();
+            String number = String.format("CN-%06d", creditNotes.lastInsertId());
+            creditNotes.saveAndFlush(CreditNote.issue(number, invoice, refund, now));
+        });
     }
 
     /** The refunds on a trip, for the rider of that trip. Trips that are not yours look like they do not exist. */
@@ -162,6 +206,7 @@ public class RefundService {
                 if (refund.succeeded(a.reference(), now)) {
                     Booking booking = bookings.findById(refund.getBookingId()).orElseThrow(BookingNotFoundException::new);
                     events.paymentRefunded(booking, refund.getAmount());
+                    issueCreditNote(payment, refund, now);
                 }
             }
             case PaymentGateway.Declined d -> {

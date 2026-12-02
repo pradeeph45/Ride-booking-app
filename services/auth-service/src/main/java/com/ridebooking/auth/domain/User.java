@@ -144,6 +144,11 @@ public class User {
         failedLogins = 0;
     }
 
+    /** Only the startup bootstrap calls this (see AdminBootstrap); no request can reach it. Idempotent. */
+    public void grantAdmin() {
+        role = Role.ADMIN;
+    }
+
     public void recordFailedLogin() {
         failedLogins++;
     }

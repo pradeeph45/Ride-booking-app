@@ -42,6 +42,7 @@ import org.testcontainers.mysql.MySQLContainer;
         "BOOKING_DB_PASSWORD=overridden-by-testcontainers",
         "BOOKING_CLIENT_SECRET=unused-in-tests",
         "ridebooking.matching.enabled=false",
+        "ridebooking.payments.reconcile.enabled=false",
         "ridebooking.notifications.kafka=false"})
 @AutoConfigureMockMvc
 @Import(BookingIntegrationTest.Infrastructure.class)
@@ -101,6 +102,8 @@ public abstract class BookingIntegrationTest {
     @Autowired protected com.ridebooking.booking.domain.PaymentRepository payments;
     @Autowired protected com.ridebooking.booking.domain.InvoiceRepository invoices;
     @Autowired protected com.ridebooking.booking.domain.RefundRepository refunds;
+    @Autowired protected com.ridebooking.booking.domain.CreditNoteRepository creditNotes;
+    @Autowired protected com.ridebooking.booking.domain.RiderPaymentMethodRepository paymentMethods;
     @Autowired protected org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired protected com.ridebooking.booking.domain.OutboxRepository outbox;
     @Autowired protected com.ridebooking.booking.domain.NotificationRepository notifications;
@@ -109,11 +112,14 @@ public abstract class BookingIntegrationTest {
     @BeforeEach
     void cleanState() {
         notifications.deleteAll();
+        creditNotes.deleteAll();
+        paymentMethods.deleteAll();
         refunds.deleteAll();
         outbox.deleteAll();
         invoices.deleteAll();
         payments.deleteAll();
         jdbc.update("UPDATE invoice_counter SET last_number = 0");
+        jdbc.update("UPDATE credit_note_counter SET last_number = 0");
         gateway.clear();
         ratings.deleteAll();
         ratingStats.deleteAll();

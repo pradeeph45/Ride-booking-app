@@ -36,6 +36,10 @@ ridebooking:
     web-redirect-uri: ${WEB_REDIRECT_URI:http://localhost:5173/callback}
     bff-client-secret: ${BFF_CLIENT_SECRET}   # required; never commit a value
     booking-client-secret: ${BOOKING_CLIENT_SECRET}   # required; the secret booking-service uses to call other services
+  admin:
+    # Email of an EXISTING, email-verified account to promote to ADMIN at startup (nobody can sign up as admin).
+    # Leave empty normally; set it once, restart, log in again, then clear it.
+    bootstrap-email: ${ADMIN_BOOTSTRAP_EMAIL:}
   google:
     client-id: ${GOOGLE_CLIENT_ID:}   # public OAuth client id from Google Cloud Console (not a secret); empty = Google login off
   otp:

@@ -1,5 +1,6 @@
 package com.ridebooking.booking.api;
 
+import com.ridebooking.booking.api.dto.CreditNoteResponse;
 import com.ridebooking.booking.api.dto.RefundRequest;
 import com.ridebooking.booking.api.dto.RefundResponse;
 import com.ridebooking.booking.application.CurrentUser;
@@ -41,6 +42,12 @@ public class RefundController {
         return outcome.replayed()
                 ? ResponseEntity.ok().header("Idempotent-Replayed", "true").body(body)
                 : ResponseEntity.status(HttpStatus.CREATED).body(body);
+    }
+
+    /** Credit notes on my trip, oldest first: one for each refund of an invoiced fare. */
+    @GetMapping("/bookings/{id}/credit-notes")
+    public List<CreditNoteResponse> creditNotes(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return service.creditNotesFor(id, CurrentUser.from(jwt)).stream().map(CreditNoteResponse::from).toList();
     }
 
     /** Refunds on my trip, oldest first. */

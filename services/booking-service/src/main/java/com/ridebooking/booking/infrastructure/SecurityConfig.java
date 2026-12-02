@@ -45,6 +45,8 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/bookings/*/cancellation-fee").hasRole("RIDER")
                         // admin-only: money going back to a rider
                         .requestMatchers(HttpMethod.POST, "/bookings/*/refunds").hasRole("ADMIN")
+                        .requestMatchers("/admin/**").hasRole("ADMIN")
+                        .requestMatchers("/payments/method/**").hasRole("RIDER")
                         // driver-only
                         .requestMatchers("/offers/**").hasRole("DRIVER")
                         .requestMatchers(HttpMethod.POST, "/bookings/*/arrive", "/bookings/*/start", "/bookings/*/complete").hasRole("DRIVER")

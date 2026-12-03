@@ -15,7 +15,7 @@ class DriverRankingTest {
     final UUID mid = UUID.randomUUID();
     final UUID far = UUID.randomUUID();
 
-    final RankingProperties defaults = new RankingProperties(true, 1.0, 4.5, 5, 0, 5);
+    final RankingProperties defaults = new RankingProperties(true, 1.0, 4.5, 5, 0, 5, java.time.Duration.ofDays(7), 1.0, 5.0, 0);
 
     private NearbyDriver at(UUID id, double km) {
         return new NearbyDriver(id, 12.97, 77.60, km);
@@ -77,7 +77,7 @@ class DriverRankingTest {
 
     @Test
     void theMinimumRuleDropsLowRatedDriversOnlyAfterEnoughRatings() {
-        var strict = new RankingProperties(true, 1.0, 4.5, 5, 3.5, 5);
+        var strict = new RankingProperties(true, 1.0, 4.5, 5, 3.5, 5, java.time.Duration.ofDays(7), 1.0, 5.0, 0);
         var drivers = List.of(at(near, 1), at(mid, 2), at(far, 3));
         var ratings = Map.of(
                 near, new DriverRating(50, 100),  // average 2.0 with 50 ratings: dropped
@@ -96,10 +96,45 @@ class DriverRankingTest {
 
     @Test
     void switchedOffMeansExactlyTheGivenOrder() {
-        var off = new RankingProperties(false, 1.0, 4.5, 5, 4.9, 1);
+        var off = new RankingProperties(false, 1.0, 4.5, 5, 4.9, 1, java.time.Duration.ofDays(7), 1.0, 5.0, 0);
         var drivers = List.of(at(near, 1), at(far, 2));
         var ratings = Map.of(near, new DriverRating(100, 100));
 
         assertThat(order(drivers, ratings, off)).containsExactly(near, far);
+    }
+
+    // ---- drivers who keep cancelling -----------------------------------------------------------------
+
+    @Test
+    void aDriverWhoRecentlyCancelledFallsBehindASlightlyFartherOne() {
+        var drivers = List.of(at(near, 0.1), at(mid, 0.6));
+
+        assertThat(DriverRanking.rank(drivers, Map.of(), Map.of(near, 1), defaults).stream().map(NearbyDriver::driverId).toList())
+                .containsExactly(mid, near); // 0.1 + 1.0 km penalty is worse than 0.6
+    }
+
+    @Test
+    void theCancellationPenaltyIsCappedSoItIsNotPermanent() {
+        assertThat(DriverRanking.cancellationPenalty(2, defaults)).isEqualTo(2.0);
+        assertThat(DriverRanking.cancellationPenalty(50, defaults)).isEqualTo(5.0);
+        assertThat(DriverRanking.cancellationPenalty(0, defaults)).isEqualTo(0.0);
+    }
+
+    @Test
+    void noRecentCancellationsMeansNoChange() {
+        var drivers = List.of(at(near, 1), at(mid, 2));
+
+        assertThat(DriverRanking.rank(drivers, Map.of(), Map.of(), defaults).stream().map(NearbyDriver::driverId).toList())
+                .containsExactly(near, mid);
+    }
+
+    @Test
+    void theCancellationLimitDropsRepeatOffendersOnlyWhenSwitchedOn() {
+        var strict = new RankingProperties(true, 1.0, 4.5, 5, 0, 5, java.time.Duration.ofDays(7), 1.0, 5.0, 3);
+        var drivers = List.of(at(near, 1), at(mid, 2));
+        var cancelled = Map.of(near, 3, mid, 2);
+
+        assertThat(DriverRanking.rank(drivers, Map.of(), cancelled, strict).stream().map(NearbyDriver::driverId).toList()).containsExactly(mid);
+        assertThat(DriverRanking.rank(drivers, Map.of(), cancelled, defaults)).hasSize(2); // off by default
     }
 }

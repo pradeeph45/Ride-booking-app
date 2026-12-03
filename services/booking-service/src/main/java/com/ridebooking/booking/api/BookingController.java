@@ -101,6 +101,18 @@ public class BookingController {
         return BookingResponse.from(service.arrive(id, CurrentUser.from(jwt)));
     }
 
+    /** The driver gives the ride up before the trip starts: it goes back to matching and the rider is not charged. */
+    @PostMapping("/{id}/driver-cancel")
+    public BookingResponse driverCancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return BookingResponse.from(service.driverCancel(id, CurrentUser.from(jwt)));
+    }
+
+    /** The driver waited at the pickup and the rider never came (only after the configured waiting time). */
+    @PostMapping("/{id}/no-show")
+    public BookingResponse noShow(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
+        return BookingResponse.from(service.noShow(id, CurrentUser.from(jwt)));
+    }
+
     @PostMapping("/{id}/start")
     public BookingResponse start(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
         return BookingResponse.from(service.start(id, CurrentUser.from(jwt)));

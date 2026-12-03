@@ -118,6 +118,21 @@ public class RideOffer {
         return true;
     }
 
+    /**
+     * The driver who accepted gives the ride up. After this the offer is dead, so a late retry of "accept" fails
+     * instead of quietly putting the driver back on the ride. Repeating it is a no-op.
+     *
+     * @return true if the offer was just released
+     */
+    public boolean release(Instant now) {
+        if (status != OfferStatus.ACCEPTED) {
+            return false;
+        }
+        status = OfferStatus.RELEASED;
+        respondedAt = now;
+        return true;
+    }
+
     public UUID getId() { return id; }
     public UUID getBookingId() { return bookingId; }
     public UUID getDriverId() { return driverId; }

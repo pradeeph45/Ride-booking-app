@@ -64,13 +64,15 @@ public class BookingService {
     private final com.ridebooking.booking.application.payments.PaymentService payments;
     private final com.ridebooking.booking.application.notifications.EventOutbox events;
     private final CancellationProperties cancellation;
+    private final com.ridebooking.booking.domain.RideOfferRepository offers;
 
     public BookingService(BookingRepository bookings, BookingStatusChangeRepository history,
                           FareCalculator fares, Clock clock, TransactionTemplate tx, OfferCleanup offerCleanup,
                           TrackingRegistry tracking, TripMeter meter, FareSettlement settlement,
                           com.ridebooking.booking.application.payments.PaymentService payments,
                           com.ridebooking.booking.application.notifications.EventOutbox events,
-                          CancellationProperties cancellation) {
+                          CancellationProperties cancellation,
+                          com.ridebooking.booking.domain.RideOfferRepository offers) {
         this.bookings = bookings;
         this.history = history;
         this.fares = fares;
@@ -83,6 +85,7 @@ public class BookingService {
         this.payments = payments;
         this.events = events;
         this.cancellation = cancellation;
+        this.offers = offers;
     }
 
     /** A price for every service type, so the rider can choose before booking. */
@@ -205,6 +208,54 @@ public class BookingService {
         requireRole(driver, CurrentUser.Role.DRIVER);
         Booking booking = bookings.findById(id).orElseThrow(BookingNotFoundException::new);
         return change(booking, driver.id(), (b, now) -> b.assignDriver(driver.id(), now));
+    }
+
+    /**
+     * The assigned driver gives the ride up before the trip starts. The ride goes straight back to matching (this
+     * driver is never offered it again) and the rider is told, with no charge. Their accepted offer is released so a late
+     * retry of "accept" cannot put them back on it. Repeating the call is a no-op while the ride still waits for a driver.
+     */
+    @Transactional
+    public Booking driverCancel(UUID id, CurrentUser driver) {
+        requireRole(driver, CurrentUser.Role.DRIVER);
+        Booking booking = bookings.findById(id).orElseThrow(BookingNotFoundException::new);
+        // the driver's own offer is locked FIRST (offer, then booking: the order accept and cancel use)
+        com.ridebooking.booking.domain.RideOffer offer = offers.lockByBookingAndDriver(id, driver.id()).orElse(null);
+        if (offer != null && offer.getStatus() == com.ridebooking.booking.domain.OfferStatus.RELEASED) {
+            if (booking.getStatus() == BookingStatus.REQUESTED) {
+                return booking; // a repeat of a cancellation that already happened
+            }
+            throw new BookingAccessDeniedException("You are not the driver of this booking"); // someone else has it now
+        }
+        UUID driverId = driver.id();
+        Booking after = change(booking, driverId, (b, now) -> b.cancelByDriver(driverId, now));
+        if (offer != null && offer.release(clock.instant())) {
+            offers.save(offer);
+        }
+        events.driverCancelled(after);
+        AfterTransaction.onCommit(() -> tracking.release(id, driverId));
+        return after;
+    }
+
+    /**
+     * The driver waited at the pickup for the full waiting time and the rider never came. Closes the ride and, if a
+     * no-show fee is configured, charges the rider (never throws; they can retry from the app). Repeating is a no-op.
+     */
+    @Transactional
+    public Booking noShow(UUID id, CurrentUser driver) {
+        Booking marked = driverStep(id, driver, (b, now) -> {
+            if (b.getStatus() == BookingStatus.ARRIVED) {
+                Instant allowedAt = CancellationPolicy.noShowAllowedAt(b, cancellation);
+                if (allowedAt == null || now.isBefore(allowedAt)) {
+                    throw new com.ridebooking.booking.domain.NoShowNotAllowedException(allowedAt);
+                }
+            }
+            return b.markNoShow(driver.id(), now, CancellationPolicy.noShowFee(b, cancellation));
+        });
+        if (marked.getCancellationFee() != null) {
+            AfterTransaction.onCommit(() -> payments.collectAfterCompletion(id));
+        }
+        return marked;
     }
 
     @Transactional

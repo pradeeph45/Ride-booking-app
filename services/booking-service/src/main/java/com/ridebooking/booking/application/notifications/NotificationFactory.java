@@ -30,6 +30,8 @@ public final class NotificationFactory {
                     out.add(new Draft(e.driverId(), "DRIVER", "Ride cancelled", "The rider cancelled this ride."));
                 }
             }
+            case DRIVER_CANCELLED -> out.add(rider(e, "Your driver cancelled", "Your driver had to cancel. We are finding you another driver, no charge."));
+            case RIDE_NO_SHOW -> out.add(rider(e, "Ride closed", "Your driver waited at the pickup and the ride was closed because we could not reach you there."));
             case RIDE_EXPIRED -> out.add(rider(e, "No driver found", "No driver accepted your ride. Please try again."));
             case PAYMENT_SUCCEEDED -> out.add(rider(e, "Payment received",
                     money(e) + " paid." + (e.invoiceNumber() == null ? "" : " Invoice " + e.invoiceNumber() + " is ready.")));

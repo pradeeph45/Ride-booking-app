@@ -104,6 +104,10 @@ public class Booking {
     @Column(name = "matched_at")
     private Instant matchedAt;
 
+    /** When the driver reached the pickup; the no-show waiting time counts from here. */
+    @Column(name = "arrived_at")
+    private Instant arrivedAt;
+
     /** What the rider owes for cancelling (set only when they cancelled after a driver was committed). */
     @Column(name = "cancellation_fee", precision = 10, scale = 2)
     private BigDecimal cancellationFee;
@@ -162,7 +166,39 @@ public class Booking {
 
     public boolean driverArrived(UUID driver, Instant now) {
         requireAssignedDriver(driver);
-        return moveToUnlessAlready(BookingStatus.ARRIVED, now);
+        boolean changed = moveToUnlessAlready(BookingStatus.ARRIVED, now);
+        if (changed) {
+            this.arrivedAt = now;
+        }
+        return changed;
+    }
+
+    /**
+     * The assigned driver gives the ride up (before the trip starts). The ride goes back to REQUESTED with no driver
+     * and is eligible for matching straight away. The rider is never charged for this.
+     * Not retry-safe on its own: after it succeeds the caller is no longer the driver (the service handles a repeat).
+     */
+    public boolean cancelByDriver(UUID driver, Instant now) {
+        requireAssignedDriver(driver);
+        moveTo(BookingStatus.REQUESTED, now); // only MATCHED and ARRIVED may go back; anything else is refused
+        this.driverId = null;
+        this.matchedAt = null;
+        this.arrivedAt = null;
+        this.dispatchAfter = now;
+        return true;
+    }
+
+    /**
+     * The driver waited at the pickup and the rider never came. The waiting-time rule is checked by the caller
+     * (it needs the configured wait). Retry-safe; the fee is set only by the call that really changes the status.
+     */
+    public boolean markNoShow(UUID driver, Instant now, BigDecimal fee) {
+        requireAssignedDriver(driver);
+        boolean changed = moveToUnlessAlready(BookingStatus.NO_SHOW, now);
+        if (changed && fee != null && fee.signum() > 0) {
+            this.cancellationFee = fee;
+        }
+        return changed;
     }
 
     public boolean start(UUID driver, Instant now) {
@@ -264,6 +300,7 @@ public class Booking {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public Instant getMatchedAt() { return matchedAt; }
+    public Instant getArrivedAt() { return arrivedAt; }
     public BigDecimal getCancellationFee() { return cancellationFee; }
     public Instant getDispatchAfter() { return dispatchAfter; }
     public String getIdempotencyKey() { return idempotencyKey; }

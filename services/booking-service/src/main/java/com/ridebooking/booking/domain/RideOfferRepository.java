@@ -39,6 +39,11 @@ public interface RideOfferRepository extends JpaRepository<RideOffer, UUID> {
     @Query("select o from RideOffer o where o.driverId = :driverId and o.status = com.ridebooking.booking.domain.OfferStatus.PENDING and o.expiresAt > :now order by o.offeredAt")
     List<RideOffer> findLiveForDriver(@Param("driverId") UUID driverId, @Param("now") Instant now);
 
+    /** One driver's offer for one ride, locked: used when that driver cancels. Lock order is always offer then booking. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from RideOffer o where o.bookingId = :bookingId and o.driverId = :driverId")
+    java.util.Optional<RideOffer> lockByBookingAndDriver(@Param("bookingId") UUID bookingId, @Param("driverId") UUID driverId);
+
     /** Every driver this ride has ever been offered to, so nobody is asked twice about the same ride. */
     @Query("select o.driverId from RideOffer o where o.bookingId = :bookingId")
     Set<UUID> driverIdsOfferedTo(@Param("bookingId") UUID bookingId);

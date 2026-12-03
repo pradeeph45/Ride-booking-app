@@ -5,6 +5,7 @@ import static com.ridebooking.booking.domain.BookingStatus.CANCELLED;
 import static com.ridebooking.booking.domain.BookingStatus.COMPLETED;
 import static com.ridebooking.booking.domain.BookingStatus.EXPIRED;
 import static com.ridebooking.booking.domain.BookingStatus.MATCHED;
+import static com.ridebooking.booking.domain.BookingStatus.NO_SHOW;
 import static com.ridebooking.booking.domain.BookingStatus.REQUESTED;
 import static com.ridebooking.booking.domain.BookingStatus.STARTED;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,7 +28,21 @@ class BookingStatusTest {
         assertThat(REQUESTED.canMoveTo(STARTED)).isFalse();
         assertThat(MATCHED.canMoveTo(COMPLETED)).isFalse();
         assertThat(STARTED.canMoveTo(MATCHED)).isFalse();
-        assertThat(ARRIVED.canMoveTo(REQUESTED)).isFalse();
+        assertThat(COMPLETED.canMoveTo(REQUESTED)).isFalse();
+        assertThat(STARTED.canMoveTo(REQUESTED)).isFalse();
+    }
+
+    @Test
+    void aDriverCancellationSendsAMatchedOrArrivedRideBackToRequested() {
+        assertThat(MATCHED.canMoveTo(REQUESTED)).isTrue();
+        assertThat(ARRIVED.canMoveTo(REQUESTED)).isTrue();
+        assertThat(REQUESTED.canMoveTo(REQUESTED)).isFalse();
+    }
+
+    @Test
+    void aNoShowIsPossibleOnlyOnceTheDriverHasArrived() {
+        assertThat(ARRIVED.canMoveTo(NO_SHOW)).isTrue();
+        assertThat(List.of(REQUESTED, MATCHED, STARTED, COMPLETED, CANCELLED, EXPIRED)).noneMatch(s -> s.canMoveTo(NO_SHOW));
     }
 
     @Test
@@ -44,7 +59,7 @@ class BookingStatusTest {
 
     @Test
     void terminalStatesGoNowhere() {
-        for (BookingStatus terminal : List.of(COMPLETED, CANCELLED, EXPIRED)) {
+        for (BookingStatus terminal : List.of(COMPLETED, CANCELLED, EXPIRED, NO_SHOW)) {
             assertThat(terminal.isTerminal()).isTrue();
             for (BookingStatus any : BookingStatus.values()) {
                 assertThat(terminal.canMoveTo(any)).isFalse();

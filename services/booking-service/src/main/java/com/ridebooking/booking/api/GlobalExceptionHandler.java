@@ -100,6 +100,12 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("TRIP_NOT_COMPLETED", e.getMessage()));
     }
 
+    /** The rider has not yet had the full waiting time. */
+    @ExceptionHandler(com.ridebooking.booking.domain.NoShowNotAllowedException.class)
+    ResponseEntity<ApiError> noShowTooEarly(com.ridebooking.booking.domain.NoShowNotAllowedException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("NO_SHOW_TOO_EARLY", e.getMessage()));
+    }
+
     @ExceptionHandler(com.ridebooking.booking.domain.RefundNotAllowedException.class)
     ResponseEntity<ApiError> refundNotAllowed(com.ridebooking.booking.domain.RefundNotAllowedException e) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("REFUND_NOT_ALLOWED", e.getMessage()));

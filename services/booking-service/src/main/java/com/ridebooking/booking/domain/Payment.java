@@ -86,7 +86,8 @@ public class Payment {
 
     /** A charge for the fee a rider owes after cancelling a ride a driver had committed to. */
     public static Payment forCancellationFee(Booking booking, Instant now) {
-        if (booking.getStatus() != BookingStatus.CANCELLED || booking.getCancellationFee() == null
+        boolean closedWithAFee = booking.getStatus() == BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.NO_SHOW;
+        if (!closedWithAFee || booking.getCancellationFee() == null
                 || booking.getCancellationFee().signum() <= 0) {
             throw new IllegalStateException("Only a cancelled ride with a fee can be charged a cancellation fee");
         }

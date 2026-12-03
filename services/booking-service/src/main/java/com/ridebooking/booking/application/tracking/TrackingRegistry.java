@@ -54,6 +54,19 @@ public class TrackingRegistry {
         }
     }
 
+    /**
+     * The driver gave the ride up: forget the pointer from that driver to this trip (the booking no longer names them,
+     * so publish() cannot find it). Only if the driver still points at THIS trip.
+     */
+    public void release(java.util.UUID bookingId, java.util.UUID driverId) {
+        try {
+            redis.delete("tracking:booking:" + bookingId);
+            redis.execute(DELETE_IF_EQUALS, List.of("tracking:driver:" + driverId), bookingId.toString());
+        } catch (RuntimeException e) {
+            log.warn("Could not update live-tracking state for booking {}; the trip itself is unaffected", bookingId, e);
+        }
+    }
+
     private static boolean isLive(Booking b) {
         return b.getDriverId() != null && (b.getStatus() == BookingStatus.MATCHED
                 || b.getStatus() == BookingStatus.ARRIVED || b.getStatus() == BookingStatus.STARTED);

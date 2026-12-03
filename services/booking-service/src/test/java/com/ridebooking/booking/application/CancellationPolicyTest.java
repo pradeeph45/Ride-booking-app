@@ -17,7 +17,8 @@ class CancellationPolicyTest {
     static final Instant T = Instant.parse("2026-06-01T10:00:00Z");
     final UUID rider = UUID.randomUUID();
     final UUID driver = UUID.randomUUID();
-    final CancellationProperties fees = new CancellationProperties(Duration.ofMinutes(2), new BigDecimal("30"), new BigDecimal("50"));
+    final CancellationProperties fees = new CancellationProperties(Duration.ofMinutes(2), new BigDecimal("30"), new BigDecimal("50"),
+            Duration.ofMinutes(5), new BigDecimal("40"));
 
     private Booking booking(String fare) {
         FareQuote quote = new FareQuote(ServiceType.CAR_MINI, new BigDecimal("6.40"), 16, new BigDecimal(fare), "INR");
@@ -65,7 +66,7 @@ class CancellationPolicyTest {
 
     @Test
     void withTheDefaultsCancellingStaysFree() {
-        CancellationProperties off = new CancellationProperties(Duration.ofMinutes(2), BigDecimal.ZERO, BigDecimal.ZERO);
+        CancellationProperties off = new CancellationProperties(Duration.ofMinutes(2), BigDecimal.ZERO, BigDecimal.ZERO, Duration.ofMinutes(5), BigDecimal.ZERO);
         Booking b = booking("148.50");
         b.assignDriver(driver, T);
         b.driverArrived(driver, T.plusSeconds(300));
@@ -91,5 +92,30 @@ class CancellationPolicyTest {
         b.cancelByRider(rider, T.plusSeconds(10), BigDecimal.ZERO);
 
         assertThat(b.getCancellationFee()).isNull();
+    }
+
+    @Test
+    void aNoShowFeeIsTheConfiguredAmountCappedAtTheFare() {
+        assertThat(CancellationPolicy.noShowFee(booking("148.50"), fees)).isEqualByComparingTo("40.00");
+        assertThat(CancellationPolicy.noShowFee(booking("30.00"), fees)).isEqualByComparingTo("30.00");
+    }
+
+    @Test
+    void aNoShowCostsNothingUnlessAFeeIsConfigured() {
+        CancellationProperties off = new CancellationProperties(Duration.ofMinutes(2), BigDecimal.ZERO, BigDecimal.ZERO, Duration.ofMinutes(5), BigDecimal.ZERO);
+
+        assertThat(CancellationPolicy.noShowFee(booking("148.50"), off)).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void theNoShowWaitCountsFromTheDriversArrival() {
+        Booking b = booking("148.50");
+        assertThat(CancellationPolicy.noShowAllowedAt(b, fees)).isNull(); // not arrived
+
+        b.assignDriver(driver, T);
+        assertThat(CancellationPolicy.noShowAllowedAt(b, fees)).isNull(); // matched is not arrived
+
+        b.driverArrived(driver, T.plusSeconds(100));
+        assertThat(CancellationPolicy.noShowAllowedAt(b, fees)).isEqualTo(T.plusSeconds(100).plus(Duration.ofMinutes(5)));
     }
 }

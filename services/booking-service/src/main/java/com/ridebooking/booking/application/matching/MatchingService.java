@@ -47,10 +47,12 @@ public class MatchingService {
     private final BookingService bookingService;
     private final com.ridebooking.booking.domain.RatingStatsRepository ratingStats;
     private final RankingProperties ranking;
+    private final com.ridebooking.booking.domain.BookingStatusChangeRepository history;
 
     public MatchingService(BookingService bookingService, BookingRepository bookings, RideOfferRepository offers, DriverDirectory directory,
                            DriverReservations reservations, MatchingProperties props, Clock clock, TransactionTemplate tx,
-                           com.ridebooking.booking.domain.RatingStatsRepository ratingStats, RankingProperties ranking) {
+                           com.ridebooking.booking.domain.RatingStatsRepository ratingStats, RankingProperties ranking,
+                           com.ridebooking.booking.domain.BookingStatusChangeRepository history) {
         this.bookings = bookings;
         this.offers = offers;
         this.directory = directory;
@@ -61,6 +63,7 @@ public class MatchingService {
         this.bookingService = bookingService;
         this.ratingStats = ratingStats;
         this.ranking = ranking;
+        this.history = history;
     }
 
     /** One matching pass: expire stale offers, then offer every waiting ride to a driver. Returns offers created. */
@@ -145,22 +148,31 @@ public class MatchingService {
     }
 
     /**
-     * Better-rated drivers move up and very low-rated ones drop out (see DriverRanking). If the ratings cannot be read
-     * the order stays nearest-first: a ratings problem must never stop rides being offered.
+     * Better-rated drivers move up, very low-rated ones and drivers who keep cancelling move down or drop out (see
+     * DriverRanking). If ratings or cancellations cannot be read, that part is left out and the order is as good as it can be: a ratings problem must never stop rides being offered.
      */
     private List<NearbyDriver> rankByRating(List<NearbyDriver> nearby) {
         if (nearby.isEmpty() || !ranking.enabled()) {
             return nearby;
         }
+        List<UUID> ids = nearby.stream().map(NearbyDriver::driverId).toList();
+        Map<UUID, DriverRanking.DriverRating> ratings = new HashMap<>();
+        Map<UUID, Integer> cancellations = new HashMap<>();
         try {
-            Map<UUID, DriverRanking.DriverRating> ratings = new HashMap<>();
-            ratingStats.findAllById(nearby.stream().map(NearbyDriver::driverId).toList())
+            ratingStats.findAllById(ids)
                     .forEach(s -> ratings.put(s.getUserId(), new DriverRanking.DriverRating(s.getCount(), s.getSum())));
-            return DriverRanking.rank(nearby, ratings, ranking);
         } catch (RuntimeException e) {
-            log.warn("Could not read driver ratings; offering by distance only", e);
-            return nearby;
+            log.warn("Could not read driver ratings; ranking without them", e);
+            ratings.clear();
         }
+        try {
+            history.countDriverCancellations(ids, clock.instant().minus(ranking.cancellationWindow()))
+                    .forEach(c -> cancellations.put(c.getActorId(), (int) Math.min(c.getTotal(), Integer.MAX_VALUE)));
+        } catch (RuntimeException e) {
+            log.warn("Could not read driver cancellations; ranking without them", e);
+            cancellations.clear();
+        }
+        return DriverRanking.rank(nearby, ratings, cancellations, ranking);
     }
 
     private void postpone(UUID bookingId) {

@@ -55,6 +55,10 @@ ridebooking:
       prior-weight: 5           # ...as if they already had this many ratings at the prior mean
       min-average: 0            # drivers with a plain average below this get no offers; 0 = rule off
       min-count: 5              # the minimum rule applies only after this many ratings
+      cancellation-window: 7d           # only cancellations this recent count against a driver
+      km-per-cancellation: 1.0          # each recent cancellation adds this many km to the driver's score
+      max-cancellation-penalty-km: 5.0  # the penalty never exceeds this
+      max-cancellations: 0              # drivers with this many recent cancellations get no offers; 0 = rule off
     unmatched-timeout: 3m       # no driver accepted in this time: the ride is closed as EXPIRED
     retry-delay: 5s             # wait before searching again when nobody suitable was found
     driver-service-url: ${DRIVER_SERVICE_URL:http://localhost:8083}
@@ -82,6 +86,8 @@ ridebooking:
     grace-period: 2m            # cancelling this soon after a driver was matched is always free
     fee-matched: 0              # after the grace period, while the driver is on the way
     fee-arrived: 0              # once the driver has reached the pickup
+    no-show-wait: 5m            # the driver must wait this long at the pickup before closing the ride as a rider no-show
+    fee-no-show: 0              # fee charged to the rider for a no-show (0 = none)
   notifications:
     kafka: true                 # off in tests without a broker: events are still written to the outbox
     topic: booking-events

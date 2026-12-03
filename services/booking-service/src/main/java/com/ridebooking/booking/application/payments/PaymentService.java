@@ -131,7 +131,8 @@ public class PaymentService {
     /** A completed trip owes its fare; a cancelled ride owes its cancellation fee, if it has one. */
     private static boolean isPayable(Booking b) {
         return b.getStatus() == BookingStatus.COMPLETED
-                || b.getStatus() == BookingStatus.CANCELLED && b.getCancellationFee() != null && b.getCancellationFee().signum() > 0;
+                || (b.getStatus() == BookingStatus.CANCELLED || b.getStatus() == BookingStatus.NO_SHOW)
+                && b.getCancellationFee() != null && b.getCancellationFee().signum() > 0;
     }
 
     // ---- the charge ---------------------------------------------------------------------------------------

@@ -68,6 +68,7 @@ ridebooking:
       base-url: https://api.stripe.com
       connect-timeout: 3s
       read-timeout: 15s
+      webhook-secret: ${STRIPE_WEBHOOK_SECRET:}   # the endpoint signing secret (whsec_...); from the environment only
     tax-rate: 0                 # share of the tax-inclusive fare that is tax (e.g. 0.05). Finance decides; 0 until set
     reconcile:                  # finishes payments/refunds left PENDING when the provider was down
       enabled: true

@@ -39,6 +39,8 @@ class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable) // bearer tokens in a header, no cookies, so nothing for CSRF to ride on
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/actuator/health", "/error").permitAll()
+                        // Stripe has no user token: the request is authenticated by its signature, checked in the controller
+                        .requestMatchers(HttpMethod.POST, "/webhooks/stripe").permitAll()
                         // rider-only
                         .requestMatchers(HttpMethod.POST, "/bookings", "/bookings/estimate").hasRole("RIDER")
                         .requestMatchers(HttpMethod.POST, "/bookings/*/cancel").hasRole("RIDER")

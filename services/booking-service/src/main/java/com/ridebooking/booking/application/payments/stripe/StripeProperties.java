@@ -15,5 +15,7 @@ public record StripeProperties(
         @DefaultValue("https://api.stripe.com") String baseUrl,
         @DefaultValue("3s") Duration connectTimeout,
         /* a charge can legitimately take a few seconds; a timeout is treated as "outcome unknown", never as a decline */
-        @DefaultValue("15s") Duration readTimeout) {
+        @DefaultValue("15s") Duration readTimeout,
+        /* the webhook endpoint's signing secret (whsec_...), from STRIPE_WEBHOOK_SECRET. Without it webhooks are refused */
+        @DefaultValue("") String webhookSecret) {
 }

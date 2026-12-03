@@ -113,6 +113,19 @@ public class RefundService {
         return send(refund, payment.getProviderRef());
     }
 
+    /**
+     * The provider told us a refund outcome on its own (a webhook). Same locked write as our own attempts; a refund
+     * that already has an outcome is not changed.
+     *
+     * @return the refund, or null if we have no such refund
+     */
+    public Refund applyOutcome(UUID refundId, PaymentGateway.Result outcome) {
+        if (!refunds.existsById(refundId)) {
+            return null;
+        }
+        return tx.execute(status -> record(refundId, outcome));
+    }
+
     /** The credit notes on a trip, for the rider of that trip. */
     public List<CreditNote> creditNotesFor(UUID bookingId, CurrentUser rider) {
         bookings.findById(bookingId).filter(b -> rider.id().equals(b.getRiderId())).orElseThrow(BookingNotFoundException::new);

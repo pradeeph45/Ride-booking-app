@@ -42,6 +42,15 @@ ridebooking:
     min-move-meters: 5          # smaller movement is GPS wobble while standing still
     max-consecutive-jumps: 3    # after this many glitches in a row the new position is trusted
     state-ttl: 6h
+  scheduling:
+    min-notice: 15m             # a scheduled pickup must be at least this far ahead
+    max-ahead: 30d
+    lead-time: 10m              # the search for a driver starts this long before the pickup time
+  parcel:
+    small-multiplier: 1.00      # a parcel costs the vehicle's ride fare times this, by size
+    medium-multiplier: 1.25
+    large-multiplier: 1.60
+    max-code-attempts: 5        # wrong delivery codes allowed before the code locks
   matching:
     enabled: true               # off in tests
     tick: 2s                    # how often rides waiting for a driver are looked at

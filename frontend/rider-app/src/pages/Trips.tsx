@@ -153,7 +153,11 @@ export default function Trips() {
             <span className="v-icon" aria-hidden="true">{SERVICE_ICONS[t.serviceType]}</span>
             <div className="grow">
               <div className="name">{SERVICE_LABELS[t.serviceType]}</div>
-              <div className="hint">{timeAgo(t.createdAt)} · {t.distanceKm} km</div>
+              <div className="hint">
+                {t.scheduledFor && t.status === 'REQUESTED'
+                  ? `Scheduled for ${new Date(t.scheduledFor).toLocaleString()}`
+                  : timeAgo(t.createdAt)} · {t.distanceKm} km
+              </div>
             </div>
             <StatusPill status={t.status} />
           </div>
@@ -163,7 +167,21 @@ export default function Trips() {
 
           {t.status !== 'CANCELLED' && t.status !== 'EXPIRED' && <TripProgress status={t.status} />}
           {t.status === 'MATCHED' && <div className="alert info">🚗 A driver is on the way to your pickup.</div>}
-          {t.status === 'ARRIVED' && <div className="alert ok">📍 Your driver has arrived.</div>}
+          {t.status === 'ARRIVED' && <div className="alert ok">📍 Your driver has arrived{t.parcel ? ' to collect the parcel' : ''}.</div>}
+          {t.parcel && (
+            <div className="alert info" aria-label="Parcel details">
+              📦 {t.parcel.description} · {t.parcel.size.toLowerCase()} · {t.parcel.weightKg} kg
+              {t.parcel.receiverName && <div className="hint">To {t.parcel.receiverName} {t.parcel.receiverPhone}</div>}
+              {t.parcel.deliveryCode && t.status !== 'COMPLETED' && !TERMINAL.includes(t.status) && (
+                <div>Delivery code: <strong style={{ letterSpacing: '0.2em' }}>{t.parcel.deliveryCode}</strong>
+                  <div className="hint">Give this to the receiver. Do not tell it to anyone else: the driver needs it to hand over the parcel.</div>
+                </div>
+              )}
+              {t.parcel.failedCodeAttempts > 0 && t.status === 'STARTED' && (
+                <div className="hint">{t.parcel.failedCodeAttempts} wrong code(s) were entered.</div>
+              )}
+            </div>
+          )}
           {t.status === 'COMPLETED' && <PaymentPanel bookingId={t.id} />}
           {t.status === 'COMPLETED' && t.driverId && <RatingWidget bookingId={t.id} whom="driver" />}
           {t.status === 'EXPIRED' && (

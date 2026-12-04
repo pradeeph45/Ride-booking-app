@@ -8,4 +8,8 @@ import jakarta.validation.constraints.NotNull;
 public record CreateBookingRequest(
         @NotNull ServiceType serviceType,
         @NotNull @Valid PlaceDto pickup,
-        @NotNull @Valid PlaceDto drop) {}
+        @NotNull @Valid PlaceDto drop,
+        /** Optional: book for later. Omit for a ride now. */
+        java.time.Instant scheduledFor,
+        /** Optional: present = a parcel delivery (the serviceType is then the vehicle that carries it). */
+        @Valid ParcelRequest parcel) {}

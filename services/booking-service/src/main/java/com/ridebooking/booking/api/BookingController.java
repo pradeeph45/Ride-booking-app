@@ -2,6 +2,7 @@ package com.ridebooking.booking.api;
 
 import com.ridebooking.booking.api.dto.BookingPageResponse;
 import com.ridebooking.booking.api.dto.BookingResponse;
+import com.ridebooking.booking.api.dto.CompleteRequest;
 import com.ridebooking.booking.api.dto.CreateBookingRequest;
 import com.ridebooking.booking.api.dto.FareEstimateRequest;
 import com.ridebooking.booking.api.dto.FareQuoteResponse;
@@ -35,16 +36,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class BookingController {
 
     private final BookingService service;
+    private final BookingViews views;
 
-    public BookingController(BookingService service) {
+    public BookingController(BookingService service, BookingViews views) {
         this.service = service;
+        this.views = views;
     }
 
     // ---- rider ---------------------------------------------------------------------------------
 
     @PostMapping("/estimate")
     public List<FareQuoteResponse> estimate(@Valid @RequestBody FareEstimateRequest request) {
-        return service.estimate(request.pickup().toDomain(), request.drop().toDomain())
+        return service.estimate(request.pickup().toDomain(), request.drop().toDomain(), request.parcelSize())
                 .stream().map(FareQuoteResponse::from).toList();
     }
 
@@ -58,8 +61,9 @@ public class BookingController {
                                                   @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
                                                   @Valid @RequestBody CreateBookingRequest request) {
         CreateResult result = service.create(CurrentUser.from(jwt), request.serviceType(),
-                request.pickup().toDomain(), request.drop().toDomain(), idempotencyKey);
-        BookingResponse body = BookingResponse.from(result.booking());
+                request.pickup().toDomain(), request.drop().toDomain(), idempotencyKey, request.scheduledFor(),
+                request.parcel() == null ? null : request.parcel().toOrder());
+        BookingResponse body = views.of(CurrentUser.from(jwt).id(), result.booking());
         return result.replayed()
                 ? ResponseEntity.ok().header("Idempotent-Replayed", "true").body(body)
                 : ResponseEntity.status(HttpStatus.CREATED).body(body);
@@ -67,7 +71,7 @@ public class BookingController {
 
     @PostMapping("/{id}/cancel")
     public BookingResponse cancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return BookingResponse.from(service.cancel(id, CurrentUser.from(jwt)));
+        return views.of(CurrentUser.from(jwt).id(), service.cancel(id, CurrentUser.from(jwt)));
     }
 
     /** What cancelling would cost right now (0 = free), so the app can warn the rider before they confirm. */
@@ -81,7 +85,7 @@ public class BookingController {
 
     @GetMapping("/{id}")
     public BookingResponse get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return BookingResponse.from(service.get(id, CurrentUser.from(jwt)));
+        return views.of(CurrentUser.from(jwt).id(), service.get(id, CurrentUser.from(jwt)));
     }
 
     /** Ride history: the caller's own bookings, newest first. Page with ?cursor= (from the previous page). */
@@ -91,35 +95,37 @@ public class BookingController {
                                        @RequestParam(required = false) String cursor,
                                        @RequestParam(defaultValue = "20") int limit) {
         BookingPage page = service.history(CurrentUser.from(jwt), status, cursor, limit);
-        return new BookingPageResponse(page.items().stream().map(BookingResponse::from).toList(), page.nextCursor());
+        return new BookingPageResponse(views.list(CurrentUser.from(jwt).id(), page.items()), page.nextCursor());
     }
 
     // ---- driver: the trip steps. Taking a ride happens through an OFFER (see OfferController). ----------
 
     @PostMapping("/{id}/arrive")
     public BookingResponse arrive(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return BookingResponse.from(service.arrive(id, CurrentUser.from(jwt)));
+        return views.of(CurrentUser.from(jwt).id(), service.arrive(id, CurrentUser.from(jwt)));
     }
 
     /** The driver gives the ride up before the trip starts: it goes back to matching and the rider is not charged. */
     @PostMapping("/{id}/driver-cancel")
     public BookingResponse driverCancel(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return BookingResponse.from(service.driverCancel(id, CurrentUser.from(jwt)));
+        return views.of(CurrentUser.from(jwt).id(), service.driverCancel(id, CurrentUser.from(jwt)));
     }
 
     /** The driver waited at the pickup and the rider never came (only after the configured waiting time). */
     @PostMapping("/{id}/no-show")
     public BookingResponse noShow(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return BookingResponse.from(service.noShow(id, CurrentUser.from(jwt)));
+        return views.of(CurrentUser.from(jwt).id(), service.noShow(id, CurrentUser.from(jwt)));
     }
 
     @PostMapping("/{id}/start")
     public BookingResponse start(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return BookingResponse.from(service.start(id, CurrentUser.from(jwt)));
+        return views.of(CurrentUser.from(jwt).id(), service.start(id, CurrentUser.from(jwt)));
     }
 
     @PostMapping("/{id}/complete")
-    public BookingResponse complete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return BookingResponse.from(service.complete(id, CurrentUser.from(jwt)));
+    public BookingResponse complete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                    @Valid @org.springframework.web.bind.annotation.RequestBody(required = false) CompleteRequest body) {
+        return views.of(CurrentUser.from(jwt).id(),
+                service.complete(id, CurrentUser.from(jwt), body == null ? null : body.deliveryCode()));
     }
 }

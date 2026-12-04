@@ -112,6 +112,18 @@ public class Booking {
     @Column(name = "cancellation_fee", precision = 10, scale = 2)
     private BigDecimal cancellationFee;
 
+    /** The pickup time the rider asked for; null for a ride requested now. */
+    @Column(name = "scheduled_for", updatable = false)
+    private Instant scheduledFor;
+
+    /** When the search for a driver starts (scheduled rides only); the "no driver found" window counts from here. */
+    @Column(name = "search_started_at", updatable = false)
+    private Instant searchStartedAt;
+
+    /** True for a parcel delivery (the details live in ParcelDetails). Fixed at creation. */
+    @Column(name = "is_parcel", nullable = false, updatable = false)
+    private boolean parcel;
+
     @Version
     private long version;
 
@@ -126,6 +138,16 @@ public class Booking {
 
     public static Booking request(UUID riderId, ServiceType type, Place pickup, Place drop,
                                   FareQuote quote, Instant now, String idempotencyKey, String requestFingerprint) {
+        return request(riderId, type, pickup, drop, quote, now, idempotencyKey, requestFingerprint, null, null);
+    }
+
+    /**
+     * @param scheduledFor the requested pickup time, or null for a ride now
+     * @param searchStart  when matching should begin for a scheduled ride (ignored when scheduledFor is null)
+     */
+    public static Booking request(UUID riderId, ServiceType type, Place pickup, Place drop,
+                                  FareQuote quote, Instant now, String idempotencyKey, String requestFingerprint,
+                                  Instant scheduledFor, Instant searchStart) {
         Booking b = new Booking();
         b.idempotencyKey = idempotencyKey;
         b.requestFingerprint = requestFingerprint;
@@ -142,7 +164,18 @@ public class Booking {
         b.createdAt = now;
         b.updatedAt = now;
         b.dispatchAfter = now;
+        if (scheduledFor != null) {
+            b.scheduledFor = scheduledFor;
+            b.searchStartedAt = searchStart;
+            b.dispatchAfter = searchStart; // matching leaves the ride alone until then
+        }
         return b;
+    }
+
+    /** Marks a brand-new booking as a parcel delivery. Call before it is first saved. */
+    public Booking markParcel() {
+        this.parcel = true;
+        return this;
     }
 
     /**
@@ -302,6 +335,9 @@ public class Booking {
     public Instant getMatchedAt() { return matchedAt; }
     public Instant getArrivedAt() { return arrivedAt; }
     public BigDecimal getCancellationFee() { return cancellationFee; }
+    public boolean isParcel() { return parcel; }
+    public Instant getScheduledFor() { return scheduledFor; }
+    public Instant getSearchStartedAt() { return searchStartedAt; }
     public Instant getDispatchAfter() { return dispatchAfter; }
     public String getIdempotencyKey() { return idempotencyKey; }
     public String getRequestFingerprint() { return requestFingerprint; }

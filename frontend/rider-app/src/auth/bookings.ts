@@ -3,6 +3,43 @@ import { api } from './api';
 export type ServiceType = 'BIKE' | 'AUTO' | 'CAR_MINI' | 'CAR_SEDAN' | 'CAR_SUV';
 export type BookingStatus = 'REQUESTED' | 'MATCHED' | 'ARRIVED' | 'STARTED' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED';
 
+export type ParcelSize = 'SMALL' | 'MEDIUM' | 'LARGE';
+
+export const PARCEL_SIZE_LABELS: Record<ParcelSize, string> = {
+  SMALL: 'Small · up to 5 kg',
+  MEDIUM: 'Medium · up to 15 kg',
+  LARGE: 'Large · up to 30 kg',
+};
+
+/** What the rider types in to send a parcel. */
+export interface ParcelInput {
+  senderName: string;
+  senderPhone: string;
+  receiverName: string;
+  receiverPhone: string;
+  size: ParcelSize;
+  weightKg: number;
+  description: string;
+  notes?: string;
+}
+
+/**
+ * A parcel as the API shows it. Contacts and notes are null unless you are the rider or the assigned driver, and the
+ * delivery code is only ever sent to the rider (the receiver tells it to the driver).
+ */
+export interface Parcel {
+  size: ParcelSize;
+  weightKg: number;
+  description: string;
+  senderName: string | null;
+  senderPhone: string | null;
+  receiverName: string | null;
+  receiverPhone: string | null;
+  notes: string | null;
+  deliveryCode: string | null;
+  failedCodeAttempts: number;
+}
+
 export interface Place {
   lat: number;
   lng: number;
@@ -35,6 +72,10 @@ export interface Booking {
   actualDistanceKm?: number | null;
   actualMinutes?: number | null;
   fareSource?: 'ESTIMATE' | 'METERED' | null;
+  /** The pickup time the rider asked for; null/absent for a ride requested now. */
+  scheduledFor?: string | null;
+  /** Present when this booking is a parcel delivery. */
+  parcel?: Parcel | null;
 }
 
 export interface BookingPage {
@@ -46,16 +87,22 @@ export interface BookingPage {
 export type DriverAction = 'arrive' | 'start' | 'complete';
 
 /** Prices for every service type. The server computes them; the client never sends a price. */
-export const estimateFares = (pickup: Place, drop: Place) =>
-  api<FareQuote[]>('/api/bookings/estimate', { body: { pickup, drop } });
+export const estimateFares = (pickup: Place, drop: Place, parcelSize?: ParcelSize) =>
+  api<FareQuote[]>('/api/bookings/estimate', { body: parcelSize ? { pickup, drop, parcelSize } : { pickup, drop } });
 
 /**
  * Books a ride. Pass an idempotency key (see RetryKey) so that retrying the same request returns the booking
  * already made instead of creating a second one.
  */
-export const createBooking = (serviceType: ServiceType, pickup: Place, drop: Place, idempotencyKey?: string) =>
+export const createBooking = (
+  serviceType: ServiceType, pickup: Place, drop: Place, idempotencyKey?: string,
+  /** ISO-8601 pickup time for a ride booked in advance; omit for a ride now. */
+  scheduledFor?: string,
+  /** Send a parcel instead of a passenger; serviceType is then the vehicle that carries it. */
+  parcel?: ParcelInput,
+) =>
   api<Booking>('/api/bookings', {
-    body: { serviceType, pickup, drop },
+    body: { serviceType, pickup, drop, ...(scheduledFor ? { scheduledFor } : {}), ...(parcel ? { parcel } : {}) },
     headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
   });
 
@@ -70,8 +117,9 @@ export function listBookings(opts: { cursor?: string | null; status?: BookingSta
   return api<BookingPage>(`/api/bookings?${query.toString()}`);
 }
 
-export const driverAction = (id: string, action: DriverAction) =>
-  api<Booking>(`/api/bookings/${id}/${action}`, { method: 'POST' });
+/** For a parcel, `complete` needs the delivery code the receiver gave the driver. */
+export const driverAction = (id: string, action: DriverAction, deliveryCode?: string) =>
+  api<Booking>(`/api/bookings/${id}/${action}`, { method: 'POST', body: deliveryCode ? { deliveryCode } : undefined });
 
 export const SERVICE_LABELS: Record<ServiceType, string> = {
   BIKE: 'Bike',

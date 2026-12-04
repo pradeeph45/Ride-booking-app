@@ -88,4 +88,25 @@ class RideOfferTest {
         assertThat(accepted.cancel(T)).isFalse();                      // the booking itself handles an accepted ride
         assertThat(accepted.getStatus()).isEqualTo(OfferStatus.ACCEPTED);
     }
+
+    @Test
+    void aDriverWhoAcceptedCanReleaseTheOfferAndItCanNeverBeAcceptedAgain() {
+        RideOffer o = offer();
+        o.accept(T.plusSeconds(1));
+
+        assertThat(o.release(T.plusSeconds(60))).isTrue();
+        assertThat(o.getStatus()).isEqualTo(OfferStatus.RELEASED);
+
+        assertThat(o.release(T.plusSeconds(61))).isFalse(); // repeating is a no-op
+        assertThatThrownBy(() -> o.accept(T.plusSeconds(62))).isInstanceOf(OfferNotActiveException.class); // a late retry of accept
+        assertThatThrownBy(() -> o.reject(T.plusSeconds(62))).isInstanceOf(OfferNotActiveException.class);
+    }
+
+    @Test
+    void anOfferThatWasNeverAcceptedCannotBeReleased() {
+        RideOffer o = offer();
+
+        assertThat(o.release(T.plusSeconds(1))).isFalse();
+        assertThat(o.getStatus()).isEqualTo(OfferStatus.PENDING);
+    }
 }

@@ -16,5 +16,9 @@ public record CancellationProperties(
         /* fee for cancelling after the grace period while the driver is on the way */
         @DefaultValue("0") BigDecimal feeMatched,
         /* fee for cancelling after the driver has reached the pickup */
-        @DefaultValue("0") BigDecimal feeArrived) {
+        @DefaultValue("0") BigDecimal feeArrived,
+        /* the driver must wait this long after arriving before closing the ride as a rider no-show */
+        @DefaultValue("5m") Duration noShowWait,
+        /* fee charged to the rider for a no-show. 0 (the default) means no fee */
+        @DefaultValue("0") BigDecimal feeNoShow) {
 }

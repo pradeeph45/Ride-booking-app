@@ -100,6 +100,23 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("TRIP_NOT_COMPLETED", e.getMessage()));
     }
 
+    /** A wrong delivery code: the driver may try again until the limit. */
+    @ExceptionHandler(com.ridebooking.booking.domain.WrongDeliveryCodeException.class)
+    ResponseEntity<ApiError> wrongDeliveryCode(com.ridebooking.booking.domain.WrongDeliveryCodeException e) {
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(ApiError.of("WRONG_DELIVERY_CODE", e.getMessage()));
+    }
+
+    @ExceptionHandler(com.ridebooking.booking.domain.DeliveryCodeLockedException.class)
+    ResponseEntity<ApiError> deliveryCodeLocked(com.ridebooking.booking.domain.DeliveryCodeLockedException e) {
+        return ResponseEntity.status(HttpStatus.LOCKED).body(ApiError.of("DELIVERY_CODE_LOCKED", e.getMessage()));
+    }
+
+    /** The rider has not yet had the full waiting time. */
+    @ExceptionHandler(com.ridebooking.booking.domain.NoShowNotAllowedException.class)
+    ResponseEntity<ApiError> noShowTooEarly(com.ridebooking.booking.domain.NoShowNotAllowedException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("NO_SHOW_TOO_EARLY", e.getMessage()));
+    }
+
     @ExceptionHandler(com.ridebooking.booking.domain.RefundNotAllowedException.class)
     ResponseEntity<ApiError> refundNotAllowed(com.ridebooking.booking.domain.RefundNotAllowedException e) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("REFUND_NOT_ALLOWED", e.getMessage()));

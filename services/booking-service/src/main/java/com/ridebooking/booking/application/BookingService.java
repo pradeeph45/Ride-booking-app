@@ -64,13 +64,21 @@ public class BookingService {
     private final com.ridebooking.booking.application.payments.PaymentService payments;
     private final com.ridebooking.booking.application.notifications.EventOutbox events;
     private final CancellationProperties cancellation;
+    private final com.ridebooking.booking.domain.RideOfferRepository offers;
+    private final ScheduleProperties scheduling;
+    private final ParcelProperties parcelRules;
+    private final com.ridebooking.booking.domain.ParcelDetailsRepository parcels;
+    private final DeliveryCodeGuard codeGuard;
 
     public BookingService(BookingRepository bookings, BookingStatusChangeRepository history,
                           FareCalculator fares, Clock clock, TransactionTemplate tx, OfferCleanup offerCleanup,
                           TrackingRegistry tracking, TripMeter meter, FareSettlement settlement,
                           com.ridebooking.booking.application.payments.PaymentService payments,
                           com.ridebooking.booking.application.notifications.EventOutbox events,
-                          CancellationProperties cancellation) {
+                          CancellationProperties cancellation,
+                          com.ridebooking.booking.domain.RideOfferRepository offers,
+                          ScheduleProperties scheduling, ParcelProperties parcelRules,
+                          com.ridebooking.booking.domain.ParcelDetailsRepository parcels, DeliveryCodeGuard codeGuard) {
         this.bookings = bookings;
         this.history = history;
         this.fares = fares;
@@ -83,11 +91,43 @@ public class BookingService {
         this.payments = payments;
         this.events = events;
         this.cancellation = cancellation;
+        this.offers = offers;
+        this.scheduling = scheduling;
+        this.parcelRules = parcelRules;
+        this.parcels = parcels;
+        this.codeGuard = codeGuard;
     }
 
     /** A price for every service type, so the rider can choose before booking. */
     public List<FareQuote> estimate(Place pickup, Place drop) {
-        return Arrays.stream(ServiceType.values()).map(type -> fares.estimate(type, pickup, drop)).toList();
+        return estimate(pickup, drop, null);
+    }
+
+    /** With a parcel size: only the vehicles that can carry it, priced for that size. */
+    public List<FareQuote> estimate(Place pickup, Place drop, com.ridebooking.booking.domain.ParcelSize parcelSize) {
+        return Arrays.stream(ServiceType.values())
+                .filter(type -> parcelSize == null || parcelSize.fitsOn(type))
+                .map(type -> parcelSize == null ? fares.estimate(type, pickup, drop) : parcelQuote(type, pickup, drop, parcelSize))
+                .toList();
+    }
+
+    /** A parcel costs the ride fare for the same trip times the size multiplier. Decided here, never by the client. */
+    private FareQuote parcelQuote(ServiceType type, Place pickup, Place drop, com.ridebooking.booking.domain.ParcelSize size) {
+        FareQuote ride = fares.estimate(type, pickup, drop);
+        java.math.BigDecimal fare = ride.fare().multiply(parcelRules.multiplierFor(size))
+                .setScale(2, java.math.RoundingMode.HALF_UP);
+        return new FareQuote(type, ride.distanceKm(), ride.estimatedMinutes(), fare, ride.currency());
+    }
+
+    /** The parcel details of these bookings (only parcels are looked up), keyed by booking id. */
+    @Transactional(readOnly = true)
+    public java.util.Map<UUID, com.ridebooking.booking.domain.ParcelDetails> parcelsOf(java.util.Collection<Booking> list) {
+        List<UUID> ids = list.stream().filter(Booking::isParcel).map(Booking::getId).toList();
+        java.util.Map<UUID, com.ridebooking.booking.domain.ParcelDetails> byId = new java.util.HashMap<>();
+        if (!ids.isEmpty()) {
+            parcels.findAllById(ids).forEach(p -> byId.put(p.getBookingId(), p));
+        }
+        return byId;
     }
 
     /**
@@ -99,11 +139,30 @@ public class BookingService {
      * @param idempotencyKey optional; without it every call creates a new booking
      */
     public CreateResult create(CurrentUser rider, ServiceType type, Place pickup, Place drop, String idempotencyKey) {
+        return create(rider, type, pickup, drop, idempotencyKey, null);
+    }
+
+    /** @param scheduledFor the pickup time for a ride booked in advance, or null for a ride now */
+    public CreateResult create(CurrentUser rider, ServiceType type, Place pickup, Place drop, String idempotencyKey,
+                               Instant scheduledFor) {
+        return create(rider, type, pickup, drop, idempotencyKey, scheduledFor, null);
+    }
+
+    /** @param parcel what is being delivered, or null for an ordinary passenger ride */
+    public CreateResult create(CurrentUser rider, ServiceType type, Place pickup, Place drop, String idempotencyKey,
+                               Instant scheduledFor, ParcelOrder parcel) {
         requireRole(rider, CurrentUser.Role.RIDER);
+        if (parcel != null) {
+            parcel.validateFor(type);
+        }
         String key = IdempotencyKey.validated(idempotencyKey);
-        String fingerprint = key == null ? null : RequestFingerprint.of(type, pickup, drop);
+        if (scheduledFor != null) {
+            validateSchedule(scheduledFor, clock.instant());
+        }
+        String fingerprint = key == null ? null : RequestFingerprint.of(type, pickup, drop, scheduledFor,
+                parcel == null ? null : parcel.toString());
         try {
-            return tx.execute(status -> createOnce(rider, type, pickup, drop, key, fingerprint));
+            return tx.execute(status -> createOnce(rider, type, pickup, drop, key, fingerprint, scheduledFor, parcel));
         } catch (DataIntegrityViolationException | ConcurrencyFailureException lostRace) {
             if (key == null) {
                 throw lostRace; // nothing to deduplicate on: a genuine failure
@@ -112,8 +171,19 @@ public class BookingService {
         }
     }
 
+    private void validateSchedule(Instant scheduledFor, Instant now) {
+        if (scheduledFor.isBefore(now.plus(scheduling.minNotice()))) {
+            throw new InvalidScheduleException("Scheduled rides must be booked at least "
+                    + scheduling.minNotice().toMinutes() + " minutes ahead");
+        }
+        if (scheduledFor.isAfter(now.plus(scheduling.maxAhead()))) {
+            throw new InvalidScheduleException("Rides can be scheduled at most "
+                    + scheduling.maxAhead().toDays() + " days ahead");
+        }
+    }
+
     private CreateResult createOnce(CurrentUser rider, ServiceType type, Place pickup, Place drop,
-                                    String key, String fingerprint) {
+                                    String key, String fingerprint, Instant scheduledFor, ParcelOrder parcel) {
         if (key != null) {
             Optional<CreateResult> existing = replay(rider, key, fingerprint);
             if (existing.isPresent()) {
@@ -121,8 +191,20 @@ public class BookingService {
             }
         }
         Instant now = clock.instant();
-        FareQuote quote = fares.estimate(type, pickup, drop); // price is decided here, never trusted from the client
-        Booking booking = bookings.saveAndFlush(Booking.request(rider.id(), type, pickup, drop, quote, now, key, fingerprint));
+        // price is decided here, never trusted from the client
+        FareQuote quote = parcel == null ? fares.estimate(type, pickup, drop) : parcelQuote(type, pickup, drop, parcel.size());
+        Instant searchStart = scheduledFor == null ? null : scheduledFor.minus(scheduling.leadTime());
+        Booking fresh = Booking.request(rider.id(), type, pickup, drop, quote, now, key, fingerprint,
+                scheduledFor, searchStart);
+        if (parcel != null) {
+            fresh.markParcel(); // before the first save: the column is fixed once written
+        }
+        Booking booking = bookings.saveAndFlush(fresh);
+        if (parcel != null) {
+            parcels.save(com.ridebooking.booking.domain.ParcelDetails.create(booking.getId(), parcel.senderName(),
+                    parcel.senderPhone(), parcel.receiverName(), parcel.receiverPhone(), parcel.size(), parcel.weightKg(),
+                    parcel.description(), parcel.notes()));
+        }
         history.save(BookingStatusChange.of(booking.getId(), null, BookingStatus.REQUESTED, rider.id(), now));
         return new CreateResult(booking, false);
     }
@@ -207,6 +289,54 @@ public class BookingService {
         return change(booking, driver.id(), (b, now) -> b.assignDriver(driver.id(), now));
     }
 
+    /**
+     * The assigned driver gives the ride up before the trip starts. The ride goes straight back to matching (this
+     * driver is never offered it again) and the rider is told, with no charge. Their accepted offer is released so a late
+     * retry of "accept" cannot put them back on it. Repeating the call is a no-op while the ride still waits for a driver.
+     */
+    @Transactional
+    public Booking driverCancel(UUID id, CurrentUser driver) {
+        requireRole(driver, CurrentUser.Role.DRIVER);
+        Booking booking = bookings.findById(id).orElseThrow(BookingNotFoundException::new);
+        // the driver's own offer is locked FIRST (offer, then booking: the order accept and cancel use)
+        com.ridebooking.booking.domain.RideOffer offer = offers.lockByBookingAndDriver(id, driver.id()).orElse(null);
+        if (offer != null && offer.getStatus() == com.ridebooking.booking.domain.OfferStatus.RELEASED) {
+            if (booking.getStatus() == BookingStatus.REQUESTED) {
+                return booking; // a repeat of a cancellation that already happened
+            }
+            throw new BookingAccessDeniedException("You are not the driver of this booking"); // someone else has it now
+        }
+        UUID driverId = driver.id();
+        Booking after = change(booking, driverId, (b, now) -> b.cancelByDriver(driverId, now));
+        if (offer != null && offer.release(clock.instant())) {
+            offers.save(offer);
+        }
+        events.driverCancelled(after);
+        AfterTransaction.onCommit(() -> tracking.release(id, driverId));
+        return after;
+    }
+
+    /**
+     * The driver waited at the pickup for the full waiting time and the rider never came. Closes the ride and, if a
+     * no-show fee is configured, charges the rider (never throws; they can retry from the app). Repeating is a no-op.
+     */
+    @Transactional
+    public Booking noShow(UUID id, CurrentUser driver) {
+        Booking marked = driverStep(id, driver, (b, now) -> {
+            if (b.getStatus() == BookingStatus.ARRIVED) {
+                Instant allowedAt = CancellationPolicy.noShowAllowedAt(b, cancellation);
+                if (allowedAt == null || now.isBefore(allowedAt)) {
+                    throw new com.ridebooking.booking.domain.NoShowNotAllowedException(allowedAt);
+                }
+            }
+            return b.markNoShow(driver.id(), now, CancellationPolicy.noShowFee(b, cancellation));
+        });
+        if (marked.getCancellationFee() != null) {
+            AfterTransaction.onCommit(() -> payments.collectAfterCompletion(id));
+        }
+        return marked;
+    }
+
     @Transactional
     public Booking arrive(UUID id, CurrentUser driver) {
         return driverStep(id, driver, (b, now) -> b.driverArrived(driver.id(), now));
@@ -226,7 +356,23 @@ public class BookingService {
      */
     @Transactional
     public Booking complete(UUID id, CurrentUser driver) {
+        return complete(id, driver, null);
+    }
+
+    /**
+     * @param deliveryCode required for a parcel: the code the receiver gives the driver. Parcels are charged the
+     *                     quoted price (they are not metered), and the code is only checked by the call that really
+     *                     completes the delivery, so a retry after success needs no code.
+     */
+    @Transactional
+    public Booking complete(UUID id, CurrentUser driver, String deliveryCode) {
         Booking done = driverStep(id, driver, (b, now) -> {
+            if (b.isParcel()) {
+                if (b.getStatus() == BookingStatus.STARTED) {
+                    codeGuard.verify(b.getId(), deliveryCode);
+                }
+                return b.complete(driver.id(), now);
+            }
             Optional<MeteredFare> metered = settlement.settle(b, now);
             return metered
                     .map(m -> b.complete(driver.id(), now, m.fare(), m.distanceKm(), m.minutes(), FareSource.METERED))

@@ -124,6 +124,7 @@ export default function Driver() {
   const [active, setActive] = useState<Booking | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deliveryCode, setDeliveryCode] = useState('');
   const [justCompleted, setJustCompleted] = useState<Booking | null>(null); // the trip just finished: shows the fare and lets the driver rate the rider
   const [source, setSource] = useState<LocationSource>('simulator');
   const [start, setStart] = useState<LatLng>(DEFAULT_START);
@@ -206,10 +207,20 @@ export default function Driver() {
     setBusy(true);
     setMessage(null);
     try {
-      const updated = await driverAction(booking.id, action);
-      if (action === 'complete') setJustCompleted(updated);
-    } catch {
-      setMessage('That did not work. Please try again.');
+      const code = action === 'complete' && booking.parcel ? deliveryCode.trim() : undefined;
+      const updated = await driverAction(booking.id, action, code);
+      if (action === 'complete') {
+        setJustCompleted(updated);
+        setDeliveryCode('');
+      }
+    } catch (err) {
+      const byCode: Record<string, string> = {
+        WRONG_DELIVERY_CODE: 'That code is not right. Ask the receiver to check it.',
+        DELIVERY_CODE_LOCKED: 'Too many wrong codes. Contact support to complete this delivery.',
+      };
+      setMessage((err instanceof ApiError && err.code && byCode[err.code])
+        || (err instanceof ApiError && err.status === 400 && booking.parcel ? 'Enter the 4-digit code from the receiver.' : null)
+        || 'That did not work. Please try again.');
     } finally {
       setBusy(false);
       await refresh();
@@ -290,8 +301,26 @@ export default function Driver() {
           <div className="trip-foot">
             <span className="price">{formatMoney(active.estimatedFare, active.currency)}</span>
           </div>
-          <button className="btn lg block" disabled={busy} onClick={() => step(active, NEXT_STEP[active.status].action)}>
-            {NEXT_STEP[active.status].label}
+          {active.parcel && (
+            <div className="alert info" aria-label="Parcel details">
+              📦 {active.parcel.description} · {active.parcel.size.toLowerCase()} · {active.parcel.weightKg} kg
+              <div className="hint">
+                {active.status === 'STARTED'
+                  ? `Deliver to ${active.parcel.receiverName ?? 'the receiver'} ${active.parcel.receiverPhone ?? ''}`
+                  : `Collect from ${active.parcel.senderName ?? 'the sender'} ${active.parcel.senderPhone ?? ''}`}
+              </div>
+              {active.parcel.notes && <div className="hint">Note: {active.parcel.notes}</div>}
+            </div>
+          )}
+          {active.parcel && active.status === 'STARTED' && (
+            <label className="field">Receiver's delivery code
+              <input inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" value={deliveryCode}
+                     onChange={(e) => setDeliveryCode(e.target.value.replace(/\D/g, ''))} />
+            </label>
+          )}
+          <button className="btn lg block" disabled={busy || (!!active.parcel && active.status === 'STARTED' && deliveryCode.length !== 4)}
+                  onClick={() => step(active, NEXT_STEP[active.status].action)}>
+            {active.parcel && active.status === 'STARTED' ? 'Confirm delivery' : NEXT_STEP[active.status].label}
           </button>
         </article>
       )}

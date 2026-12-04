@@ -39,6 +39,8 @@ class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable) // bearer tokens in a header, no cookies, so nothing for CSRF to ride on
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/actuator/health", "/error").permitAll()
+                        // Stripe has no user token: the request is authenticated by its signature, checked in the controller
+                        .requestMatchers(HttpMethod.POST, "/webhooks/stripe").permitAll()
                         // rider-only
                         .requestMatchers(HttpMethod.POST, "/bookings", "/bookings/estimate").hasRole("RIDER")
                         .requestMatchers(HttpMethod.POST, "/bookings/*/cancel").hasRole("RIDER")
@@ -49,7 +51,8 @@ class SecurityConfig {
                         .requestMatchers("/payments/method/**").hasRole("RIDER")
                         // driver-only
                         .requestMatchers("/offers/**").hasRole("DRIVER")
-                        .requestMatchers(HttpMethod.POST, "/bookings/*/arrive", "/bookings/*/start", "/bookings/*/complete").hasRole("DRIVER")
+                        .requestMatchers(HttpMethod.POST, "/bookings/*/arrive", "/bookings/*/start", "/bookings/*/complete",
+                                "/bookings/*/driver-cancel", "/bookings/*/no-show").hasRole("DRIVER")
                         // everything else (view one booking, history) just needs a valid user token
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(rs -> rs.jwt(jwt -> jwt.jwtAuthenticationConverter(converter)))

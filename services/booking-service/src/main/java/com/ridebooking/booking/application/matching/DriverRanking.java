@@ -25,13 +25,30 @@ public final class DriverRanking {
     }
 
     public static List<NearbyDriver> rank(List<NearbyDriver> nearby, Map<UUID, DriverRating> ratings, RankingProperties p) {
-        if (!p.enabled() || nearby.size() < 2 && p.minAverage() <= 0) {
+        return rank(nearby, ratings, Map.of(), p);
+    }
+
+    /** @param cancellations recent cancellations per driver (absent = none): each pushes a driver further down */
+    public static List<NearbyDriver> rank(List<NearbyDriver> nearby, Map<UUID, DriverRating> ratings,
+                                          Map<UUID, Integer> cancellations, RankingProperties p) {
+        if (!p.enabled() || nearby.size() < 2 && p.minAverage() <= 0 && p.maxCancellations() <= 0) {
             return nearby;
         }
         return nearby.stream()
                 .filter(d -> !tooLowlyRated(ratings.get(d.driverId()), p))
-                .sorted(Comparator.comparingDouble(d -> score(d, ratings.get(d.driverId()), p))) // stable: ties keep nearest-first
-                .toList();
+                .filter(d -> !tooManyCancellations(cancellations.getOrDefault(d.driverId(), 0), p))
+                .sorted(Comparator.comparingDouble(d ->
+                        score(d, ratings.get(d.driverId()), p) + cancellationPenalty(cancellations.getOrDefault(d.driverId(), 0), p)))
+                .toList(); // stable: ties keep nearest-first
+    }
+
+    /** Extra km a driver's recent cancellations add to their score, capped. */
+    static double cancellationPenalty(int recentCancellations, RankingProperties p) {
+        return Math.min(Math.max(0, recentCancellations) * p.kmPerCancellation(), p.maxCancellationPenaltyKm());
+    }
+
+    static boolean tooManyCancellations(int recentCancellations, RankingProperties p) {
+        return p.maxCancellations() > 0 && recentCancellations >= p.maxCancellations();
     }
 
     /** Smoothed rating: (sum + priorWeight * priorMean) / (count + priorWeight). No ratings gives exactly the prior mean. */

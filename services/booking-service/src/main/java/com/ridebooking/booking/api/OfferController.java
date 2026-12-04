@@ -22,9 +22,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class OfferController {
 
     private final OfferService offers;
+    private final BookingViews views;
 
-    public OfferController(OfferService offers) {
+    public OfferController(OfferService offers, BookingViews views) {
         this.offers = offers;
+        this.views = views;
     }
 
     /** Offers waiting for this driver's answer. Poll this while online. */
@@ -36,7 +38,7 @@ public class OfferController {
     /** Taking the ride. Repeating it is safe. 409 if it expired or the rider cancelled. */
     @PostMapping("/{id}/accept")
     public BookingResponse accept(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {
-        return BookingResponse.from(offers.accept(id, CurrentUser.from(jwt)));
+        return views.of(CurrentUser.from(jwt).id(), offers.accept(id, CurrentUser.from(jwt)));
     }
 
     @PostMapping("/{id}/reject")

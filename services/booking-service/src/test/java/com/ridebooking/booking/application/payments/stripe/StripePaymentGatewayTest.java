@@ -53,7 +53,7 @@ class StripePaymentGatewayTest {
         });
         server.start();
         var props = new StripeProperties("sk_test_dummy_key", "http://127.0.0.1:" + server.getAddress().getPort(),
-                Duration.ofSeconds(2), Duration.ofSeconds(3));
+                Duration.ofSeconds(2), Duration.ofSeconds(3), "");
         gateway = new StripePaymentGateway(new StripeClient(props), methods);
         RiderPaymentMethod saved = RiderPaymentMethod.forCustomer(rider, "cus_123", Instant.now());
         saved.attach("pm_456", Instant.now());
@@ -202,7 +202,7 @@ class StripePaymentGatewayTest {
 
     @Test
     void startupFailsClearlyWhenTheKeyIsMissing() {
-        var noKey = new StripeProperties("", "https://api.stripe.com", Duration.ofSeconds(1), Duration.ofSeconds(1));
+        var noKey = new StripeProperties("", "https://api.stripe.com", Duration.ofSeconds(1), Duration.ofSeconds(1), "");
 
         assertThatThrownBy(() -> new StripeClient(noKey)).isInstanceOf(IllegalStateException.class).hasMessageContaining("STRIPE_SECRET_KEY");
     }

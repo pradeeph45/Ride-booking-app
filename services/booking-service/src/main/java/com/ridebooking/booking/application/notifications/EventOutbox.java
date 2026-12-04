@@ -38,11 +38,18 @@ public class EventOutbox {
             case COMPLETED -> Type.TRIP_COMPLETED;
             case CANCELLED -> Type.RIDE_CANCELLED;
             case EXPIRED -> Type.RIDE_EXPIRED;
+            case NO_SHOW -> Type.RIDE_NO_SHOW;
             default -> null;
         };
         if (type != null) {
             save(type, b, type == Type.TRIP_COMPLETED ? b.getFinalFare() : null, null);
         }
+    }
+
+    /** The driver gave the ride up and it is back in matching (the booking no longer has a driver). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void driverCancelled(Booking b) {
+        save(Type.DRIVER_CANCELLED, b, null, null);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

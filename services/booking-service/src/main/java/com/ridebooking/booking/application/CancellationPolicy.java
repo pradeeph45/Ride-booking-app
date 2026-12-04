@@ -28,6 +28,20 @@ public final class CancellationPolicy {
         return fee.min(booking.getEstimatedFare()).setScale(2, java.math.RoundingMode.HALF_UP);
     }
 
+    /** The fee for a rider no-show: the configured amount, never more than the quoted fare. Zero when there is none. */
+    public static BigDecimal noShowFee(Booking booking, CancellationProperties p) {
+        BigDecimal fee = p.feeNoShow();
+        if (fee == null || fee.signum() <= 0) {
+            return BigDecimal.ZERO;
+        }
+        return fee.min(booking.getEstimatedFare()).setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    /** The earliest moment the driver may close the ride as a no-show, or null if the driver has not arrived. */
+    public static Instant noShowAllowedAt(Booking booking, CancellationProperties p) {
+        return booking.getArrivedAt() == null ? null : booking.getArrivedAt().plus(p.noShowWait());
+    }
+
     private static boolean withinGrace(Booking b, Instant now, CancellationProperties p) {
         return b.getMatchedAt() != null && !now.isAfter(b.getMatchedAt().plus(p.gracePeriod()));
     }

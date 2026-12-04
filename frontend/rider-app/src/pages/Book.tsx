@@ -3,8 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { ApiError } from '../auth/api';
 import { RetryKey } from '../auth/idempotency';
 import {
-  SERVICE_ICONS, SERVICE_LABELS, SERVICE_TAGLINES, createBooking, estimateFares, formatMoney,
-  type FareQuote, type Place, type ServiceType,
+  SERVICE_ICONS, SERVICE_LABELS, SERVICE_TAGLINES, PARCEL_SIZE_LABELS, createBooking, estimateFares, formatMoney,
+  type FareQuote, type ParcelInput, type ParcelSize, type Place, type ServiceType,
 } from '../auth/bookings';
 import { geocoder, type PlaceResult } from '../map/geocode';
 import { isValidLatLng, roundCoord, type LatLng } from '../map/geo';
@@ -16,15 +16,32 @@ const DEFAULT_DROP = { lat: '12.9352', lng: '77.6245', address: 'Koramangala' };
 
 type Fields = { lat: string; lng: string; address: string };
 
+/** A Date as the value a datetime-local input expects (local time, to the minute). */
+const toLocalInput = (d: Date) =>
+  new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 const toPlace = (f: Fields): Place => ({ lat: Number(f.lat), lng: Number(f.lng), address: f.address || undefined });
 const toLatLng = (f: Fields): LatLng | null =>
   isValidLatLng(Number(f.lat), Number(f.lng)) && f.lat !== '' && f.lng !== '' ? { lat: Number(f.lat), lng: Number(f.lng) } : null;
 const fieldsFrom = (p: LatLng, address: string): Fields => ({ lat: String(roundCoord(p.lat)), lng: String(roundCoord(p.lng)), address });
 
 const MESSAGES: Record<string, string> = {
-  INVALID_REQUEST: 'Pickup and drop are too close together, or the location is invalid.',
-  VALIDATION_FAILED: 'Please check the locations.',
+  INVALID_REQUEST: 'Pickup and drop are too close together, the location is invalid, or the parcel does not fit that vehicle.',
+  VALIDATION_FAILED: 'Please check the locations and, for a parcel, every parcel field (phone numbers need 7 to 15 digits).',
 };
+
+interface ParcelFields {
+  senderName: string; senderPhone: string; receiverName: string; receiverPhone: string;
+  size: ParcelSize; weightKg: string; description: string; notes: string;
+}
+const EMPTY_PARCEL: ParcelFields = {
+  senderName: '', senderPhone: '', receiverName: '', receiverPhone: '', size: 'SMALL', weightKg: '1', description: '', notes: '',
+};
+const toParcelInput = (p: ParcelFields): ParcelInput => ({
+  senderName: p.senderName.trim(), senderPhone: p.senderPhone.replace(/[\s-]/g, ''),
+  receiverName: p.receiverName.trim(), receiverPhone: p.receiverPhone.replace(/[\s-]/g, ''),
+  size: p.size, weightKg: Number(p.weightKg), description: p.description.trim(),
+  ...(p.notes.trim() ? { notes: p.notes.trim() } : {}),
+});
 
 interface StopProps {
   kind: PinKind;
@@ -123,12 +140,20 @@ export default function Book() {
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [booking, setBooking] = useState(false);
+  const [isParcel, setIsParcel] = useState(false);
+  const [parcel, setParcel] = useState<ParcelFields>(EMPTY_PARCEL);
+  const [later, setLater] = useState(false);
+  const [when, setWhen] = useState(''); // datetime-local value, in the rider's own time zone
   // Same request => same key, so a double-click or a retry after a network error cannot create two bookings.
   const retryKey = useRef(new RetryKey());
   const inFlight = useRef(false);
 
   const fail = (err: unknown) =>
-    setError((err instanceof ApiError && err.code && MESSAGES[err.code]) || 'Something went wrong. Please try again.');
+    setError(
+      (err instanceof ApiError && err.code && MESSAGES[err.code])
+        || (err instanceof Error && !(err instanceof ApiError) ? err.message : null) // our own messages, e.g. a missing date
+        || 'Something went wrong. Please try again.',
+    );
 
   const setters = { pickup: setPickup, drop: setDrop };
   const reset = () => setQuotes(null);
@@ -170,7 +195,8 @@ export default function Book() {
     setChecking(true);
     setError(null);
     try {
-      setQuotes(await estimateFares(toPlace(pickup), toPlace(drop)));
+      setQuotes(await estimateFares(toPlace(pickup), toPlace(drop), isParcel ? parcel.size : undefined));
+      if (isParcel) setChoice((c) => (c === 'BIKE' || c === 'AUTO' || c === 'CAR_MINI' ? c : 'AUTO'));
     } catch (err) {
       setQuotes(null);
       fail(err);
@@ -187,8 +213,15 @@ export default function Book() {
     try {
       const pickupPlace = toPlace(pickup);
       const dropPlace = toPlace(drop);
-      const key = retryKey.current.keyFor(JSON.stringify([choice, pickupPlace, dropPlace]));
-      await createBooking(choice, pickupPlace, dropPlace, key);
+      let scheduledFor: string | undefined;
+      if (later) {
+        const at = new Date(when);
+        if (!when || Number.isNaN(at.getTime())) throw new Error('Choose a pickup date and time');
+        scheduledFor = at.toISOString();
+      }
+      const parcelInput = isParcel ? toParcelInput(parcel) : undefined;
+      const key = retryKey.current.keyFor(JSON.stringify([choice, pickupPlace, dropPlace, scheduledFor ?? null, parcelInput ?? null]));
+      await createBooking(choice, pickupPlace, dropPlace, key, scheduledFor, parcelInput);
       retryKey.current.clear(); // done: booking this same trip again later is a new booking
       navigate('/trips');
     } catch (err) {
@@ -243,6 +276,34 @@ export default function Book() {
           onSelect={(r) => placeChosen('drop', r)}
         />
 
+        <div className="segmented" role="group" aria-label="What are you sending?">
+          <button type="button" className={!isParcel ? 'on' : ''} onClick={() => { setIsParcel(false); reset(); }}>🧍 Ride</button>
+          <button type="button" className={isParcel ? 'on' : ''} onClick={() => { setIsParcel(true); reset(); }}>📦 Parcel</button>
+        </div>
+        {isParcel && (
+          <fieldset className="parcel-fields">
+            <legend>Parcel details</legend>
+            <div className="row">
+              <label className="field">Your name<input value={parcel.senderName} maxLength={80} required onChange={(e) => setParcel({ ...parcel, senderName: e.target.value })} /></label>
+              <label className="field">Your phone<input type="tel" inputMode="tel" value={parcel.senderPhone} required onChange={(e) => setParcel({ ...parcel, senderPhone: e.target.value })} /></label>
+            </div>
+            <div className="row">
+              <label className="field">Receiver's name<input value={parcel.receiverName} maxLength={80} required onChange={(e) => setParcel({ ...parcel, receiverName: e.target.value })} /></label>
+              <label className="field">Receiver's phone<input type="tel" inputMode="tel" value={parcel.receiverPhone} required onChange={(e) => setParcel({ ...parcel, receiverPhone: e.target.value })} /></label>
+            </div>
+            <div className="row">
+              <label className="field">Size
+                <select value={parcel.size} onChange={(e) => { setParcel({ ...parcel, size: e.target.value as ParcelSize }); reset(); }}>
+                  {(Object.keys(PARCEL_SIZE_LABELS) as ParcelSize[]).map((k) => <option key={k} value={k}>{PARCEL_SIZE_LABELS[k]}</option>)}
+                </select>
+              </label>
+              <label className="field">Weight (kg)<input type="number" min={0.1} max={30} step="0.1" value={parcel.weightKg} required onChange={(e) => setParcel({ ...parcel, weightKg: e.target.value })} /></label>
+            </div>
+            <label className="field">What is it?<input value={parcel.description} maxLength={200} required onChange={(e) => setParcel({ ...parcel, description: e.target.value })} /></label>
+            <label className="field">Notes for the driver (optional)<input value={parcel.notes} maxLength={255} onChange={(e) => setParcel({ ...parcel, notes: e.target.value })} /></label>
+            <span className="hint">You will get a 4-digit delivery code after booking. Give it to the receiver: the driver needs it to complete the delivery.</span>
+          </fieldset>
+        )}
         <button className="btn lg block" disabled={checking}>{checking ? 'Checking fares…' : quotes ? 'Update fares' : 'See fares'}</button>
       </form>
 
@@ -272,9 +333,20 @@ export default function Book() {
               </li>
             ))}
           </ul>
+          <div className="field">
+            <label>
+              <input type="checkbox" checked={later} onChange={(e) => setLater(e.target.checked)} /> Schedule for later
+            </label>
+            {later && (
+              <input type="datetime-local" aria-label="Pickup date and time" value={when}
+                     min={toLocalInput(new Date(Date.now() + 15 * 60_000))}
+                     onChange={(e) => setWhen(e.target.value)} />
+            )}
+            {later && <span className="hint">Pickup at least 15 minutes from now. We start looking for a driver shortly before.</span>}
+          </div>
           <div className="sticky-cta">
             <button className="btn lg block" onClick={book} disabled={booking}>
-              {booking ? 'Booking…' : `Book ${SERVICE_LABELS[choice]}${chosen ? ` · ${formatMoney(chosen.fare, chosen.currency)}` : ''}`}
+              {booking ? 'Booking…' : `${later ? 'Schedule' : isParcel ? 'Send with' : 'Book'} ${SERVICE_LABELS[choice]}${chosen ? ` · ${formatMoney(chosen.fare, chosen.currency)}` : ''}`}
             </button>
           </div>
           <p className="hint" style={{ textAlign: 'center' }}>Fares are estimates and are confirmed by our servers when you book.</p>

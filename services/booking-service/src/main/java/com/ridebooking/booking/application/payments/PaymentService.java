@@ -12,6 +12,7 @@ import com.ridebooking.booking.domain.Payment;
 import com.ridebooking.booking.domain.PaymentKind;
 import com.ridebooking.booking.domain.PaymentNotAllowedException;
 import com.ridebooking.booking.domain.PaymentRepository;
+import com.ridebooking.booking.domain.PaymentStatus;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
@@ -90,6 +91,24 @@ public class PaymentService {
         return new Outcome(settle(bookingId), false);
     }
 
+    /**
+     * The provider told us an outcome on its own (a webhook), for example for a charge whose answer we never received.
+     * Written through the same locked path as our own attempts, so whoever learns the result first wins and repeats
+     * change nothing.
+     *
+     * @return the payment, or null if we have no such payment
+     */
+    public Payment applyProviderOutcome(UUID paymentId, PaymentGateway.Result outcome) {
+        Payment payment = payments.findById(paymentId).orElse(null);
+        if (payment == null) {
+            return null;
+        }
+        if (outcome instanceof PaymentGateway.Declined && payment.getStatus() == PaymentStatus.FAILED) {
+            return payment; // we already recorded this decline from our own call: do not notify the rider twice
+        }
+        return record(payment.getBookingId(), outcome, null);
+    }
+
     /** The payment for this trip, if one exists yet. Trips that are not yours look like they do not exist. */
     public Optional<Payment> paymentFor(UUID bookingId, CurrentUser rider) {
         ownTrip(bookingId, rider);
@@ -112,7 +131,8 @@ public class PaymentService {
     /** A completed trip owes its fare; a cancelled ride owes its cancellation fee, if it has one. */
     private static boolean isPayable(Booking b) {
         return b.getStatus() == BookingStatus.COMPLETED
-                || b.getStatus() == BookingStatus.CANCELLED && b.getCancellationFee() != null && b.getCancellationFee().signum() > 0;
+                || (b.getStatus() == BookingStatus.CANCELLED || b.getStatus() == BookingStatus.NO_SHOW)
+                && b.getCancellationFee() != null && b.getCancellationFee().signum() > 0;
     }
 
     // ---- the charge ---------------------------------------------------------------------------------------

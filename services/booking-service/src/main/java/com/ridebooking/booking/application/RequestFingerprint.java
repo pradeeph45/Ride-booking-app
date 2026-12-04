@@ -17,10 +17,25 @@ public final class RequestFingerprint {
     private RequestFingerprint() {}
 
     public static String of(ServiceType type, Place pickup, Place drop) {
+        return of(type, pickup, drop, null);
+    }
+
+    public static String of(ServiceType type, Place pickup, Place drop, java.time.Instant scheduledFor) {
+        return of(type, pickup, drop, scheduledFor, null);
+    }
+
+    /** @param parcelKey any stable text describing the parcel (null for a ride), so the same key cannot be reused for another parcel */
+    public static String of(ServiceType type, Place pickup, Place drop, java.time.Instant scheduledFor, String parcelKey) {
         StringBuilder canonical = new StringBuilder();
         append(canonical, type.name());
         append(canonical, pickup);
         append(canonical, drop);
+        if (scheduledFor != null) { // appended only when set, so fingerprints of ordinary rides are unchanged
+            append(canonical, scheduledFor.toString());
+        }
+        if (parcelKey != null) {
+            append(canonical, parcelKey);
+        }
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(canonical.toString().getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);

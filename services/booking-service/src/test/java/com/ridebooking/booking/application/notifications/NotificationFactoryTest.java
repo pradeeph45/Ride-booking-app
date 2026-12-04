@@ -111,4 +111,22 @@ class NotificationFactoryTest {
 
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, bad::toJson);
     }
+
+    @Test
+    void whenTheDriverCancelsTheRiderIsToldTheyWillNotBeChargedAndNoOneElseIsNotified() {
+        List<Draft> drafts = drafts(Type.DRIVER_CANCELLED, null, null, null);
+
+        assertThat(drafts).singleElement().satisfies(d -> {
+            assertThat(d.userId()).isEqualTo(rider);
+            assertThat(d.audience()).isEqualTo("RIDER");
+            assertThat(d.body()).containsIgnoringCase("no charge");
+        });
+    }
+
+    @Test
+    void aNoShowTellsTheRider() {
+        List<Draft> drafts = drafts(Type.RIDE_NO_SHOW, driver, null, null);
+
+        assertThat(drafts).singleElement().satisfies(d -> assertThat(d.userId()).isEqualTo(rider));
+    }
 }

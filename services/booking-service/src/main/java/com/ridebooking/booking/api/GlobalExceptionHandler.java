@@ -100,6 +100,18 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("TRIP_NOT_COMPLETED", e.getMessage()));
     }
 
+    /** The price went up since the rider looked: they must confirm the new one. */
+    @ExceptionHandler(com.ridebooking.booking.application.FareChangedException.class)
+    ResponseEntity<ApiError> fareChanged(com.ridebooking.booking.application.FareChangedException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("FARE_CHANGED", e.getMessage()));
+    }
+
+    /** The driver can no longer take this shared rider. */
+    @ExceptionHandler(com.ridebooking.booking.domain.PoolNotAvailableException.class)
+    ResponseEntity<ApiError> poolNotAvailable(com.ridebooking.booking.domain.PoolNotAvailableException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("POOL_NOT_AVAILABLE", e.getMessage()));
+    }
+
     /** A wrong delivery code: the driver may try again until the limit. */
     @ExceptionHandler(com.ridebooking.booking.domain.WrongDeliveryCodeException.class)
     ResponseEntity<ApiError> wrongDeliveryCode(com.ridebooking.booking.domain.WrongDeliveryCodeException e) {

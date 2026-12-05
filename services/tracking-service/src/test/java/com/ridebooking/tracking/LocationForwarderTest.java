@@ -39,7 +39,7 @@ class LocationForwarderTest {
 
     @Test
     void sendsAPingToTheTopicOfTheDriversActiveTripWithoutTheDriverId() {
-        when(access.activeBookingOf(driver)).thenReturn(Optional.of(booking));
+        when(access.activeBookingsOf(driver)).thenReturn(java.util.Set.of(booking));
 
         forwarder.forward(ping(driver, "12.9756", "77.605"));
 
@@ -52,7 +52,7 @@ class LocationForwarderTest {
 
     @Test
     void aDriverWithNoActiveTripIsIgnored() {
-        when(access.activeBookingOf(driver)).thenReturn(Optional.empty());
+        when(access.activeBookingsOf(driver)).thenReturn(java.util.Set.of());
 
         forwarder.forward(ping(driver, "12.9756", "77.605"));
 
@@ -71,7 +71,7 @@ class LocationForwarderTest {
 
     @Test
     void aPingWithoutAHeadingIsStillForwarded() {
-        when(access.activeBookingOf(driver)).thenReturn(Optional.of(booking));
+        when(access.activeBookingsOf(driver)).thenReturn(java.util.Set.of(booking));
 
         forwarder.forward("{\"driverId\":\"" + driver + "\",\"lat\":12.9,\"lng\":77.6,\"heading\":null,\"ts\":1}");
 

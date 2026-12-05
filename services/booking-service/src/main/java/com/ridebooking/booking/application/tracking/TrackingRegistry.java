@@ -16,6 +16,8 @@ import org.springframework.stereotype.Component;
  * <pre>
  *   tracking:booking:{bookingId} = {"riderId":..., "driverId":..., "status":...}   who may subscribe to this trip
  *   tracking:driver:{driverId}   = bookingId                                       where this driver's pings go
+ *   tracking:driver-trips:{driverId} = {bookingId, ...}                            ALL the driver's live trips: a
+ *                                                                                  shared car has several riders
  * </pre>
  * Written only AFTER the database commit (so Redis never says something the database does not), and best-effort:
  * if Redis is down the trip itself is unaffected and only the live map pauses. Entries also expire on their own.
@@ -42,9 +44,13 @@ public class TrackingRegistry {
                         booking.getRiderId(), booking.getDriverId(), booking.getStatus());
                 redis.opsForValue().set("tracking:booking:" + booking.getId(), json, TTL);
                 redis.opsForValue().set("tracking:driver:" + booking.getDriverId(), booking.getId().toString(), TTL);
+                String trips = "tracking:driver-trips:" + booking.getDriverId();
+                redis.opsForSet().add(trips, booking.getId().toString());
+                redis.expire(trips, TTL);
             } else {
                 redis.delete("tracking:booking:" + booking.getId());
                 if (booking.getDriverId() != null) {
+                    redis.opsForSet().remove("tracking:driver-trips:" + booking.getDriverId(), booking.getId().toString());
                     // only if the driver is still pointed at THIS trip: they may already be on their next one
                     redis.execute(DELETE_IF_EQUALS, List.of("tracking:driver:" + booking.getDriverId()), booking.getId().toString());
                 }
@@ -61,6 +67,7 @@ public class TrackingRegistry {
     public void release(java.util.UUID bookingId, java.util.UUID driverId) {
         try {
             redis.delete("tracking:booking:" + bookingId);
+            redis.opsForSet().remove("tracking:driver-trips:" + driverId, bookingId.toString());
             redis.execute(DELETE_IF_EQUALS, List.of("tracking:driver:" + driverId), bookingId.toString());
         } catch (RuntimeException e) {
             log.warn("Could not update live-tracking state for booking {}; the trip itself is unaffected", bookingId, e);

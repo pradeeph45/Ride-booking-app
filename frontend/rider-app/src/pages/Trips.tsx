@@ -163,6 +163,7 @@ export default function Trips() {
           </div>
 
           <Stops trip={t} />
+          {t.pooled && <div className="hint">👥 Shared ride: you may share the car with others going the same way, at a lower fare.</div>}
           {!TERMINAL.includes(t.status) && <LiveTripMap trip={t} />}
 
           {t.status !== 'CANCELLED' && t.status !== 'EXPIRED' && <TripProgress status={t.status} />}

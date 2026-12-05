@@ -14,6 +14,9 @@ export interface Offer {
   estimatedMinutes: number;
   estimatedFare: number;
   currency: string;
+  parcel?: boolean;
+  /** A shared ride: it can be added to the trip you are already on. */
+  pooled?: boolean;
 }
 
 export const myOffers = () => api<Offer[]>('/api/offers/mine');

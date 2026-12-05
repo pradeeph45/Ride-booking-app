@@ -77,7 +77,7 @@ class ScheduledBookingTest {
     @Test
     void serviceRejectsTimesTooSoonOrTooFarAway() {
         BookingService service = new BookingService(null, null, (FareCalculator) null, Clock.fixed(NOW, ZoneOffset.UTC),
-                null, null, null, null, null, null, null, null, null, RULES, null, null, null);
+                null, null, null, null, null, null, null, null, null, RULES, null, null, null, null, null, null);
         CurrentUser rider = new CurrentUser(UUID.randomUUID(), CurrentUser.Role.RIDER);
 
         assertThatThrownBy(() -> service.create(rider, ServiceType.CAR_MINI, A, B, null, NOW.plus(Duration.ofMinutes(5))))

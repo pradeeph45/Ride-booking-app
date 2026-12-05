@@ -69,6 +69,9 @@ public class BookingService {
     private final ParcelProperties parcelRules;
     private final com.ridebooking.booking.domain.ParcelDetailsRepository parcels;
     private final DeliveryCodeGuard codeGuard;
+    private final PoolProperties poolProps;
+    private final com.ridebooking.booking.application.pool.PoolService pools;
+    private final com.ridebooking.booking.application.surge.SurgeService surge;
 
     public BookingService(BookingRepository bookings, BookingStatusChangeRepository history,
                           FareCalculator fares, Clock clock, TransactionTemplate tx, OfferCleanup offerCleanup,
@@ -78,7 +81,9 @@ public class BookingService {
                           CancellationProperties cancellation,
                           com.ridebooking.booking.domain.RideOfferRepository offers,
                           ScheduleProperties scheduling, ParcelProperties parcelRules,
-                          com.ridebooking.booking.domain.ParcelDetailsRepository parcels, DeliveryCodeGuard codeGuard) {
+                          com.ridebooking.booking.domain.ParcelDetailsRepository parcels, DeliveryCodeGuard codeGuard,
+                          PoolProperties poolProps, com.ridebooking.booking.application.pool.PoolService pools,
+                          com.ridebooking.booking.application.surge.SurgeService surge) {
         this.bookings = bookings;
         this.history = history;
         this.fares = fares;
@@ -96,6 +101,9 @@ public class BookingService {
         this.parcelRules = parcelRules;
         this.parcels = parcels;
         this.codeGuard = codeGuard;
+        this.poolProps = poolProps;
+        this.pools = pools;
+        this.surge = surge;
     }
 
     /** A price for every service type, so the rider can choose before booking. */
@@ -105,18 +113,41 @@ public class BookingService {
 
     /** With a parcel size: only the vehicles that can carry it, priced for that size. */
     public List<FareQuote> estimate(Place pickup, Place drop, com.ridebooking.booking.domain.ParcelSize parcelSize) {
+        return estimate(pickup, drop, parcelSize, false);
+    }
+
+    /** @param pool price a shared ride: cheaper, and only on the vehicles that can be shared */
+    public List<FareQuote> estimate(Place pickup, Place drop, com.ridebooking.booking.domain.ParcelSize parcelSize, boolean pool) {
+        if (pool && parcelSize != null) {
+            throw new IllegalArgumentException("A parcel cannot be sent as a shared ride");
+        }
         return Arrays.stream(ServiceType.values())
                 .filter(type -> parcelSize == null || parcelSize.fitsOn(type))
-                .map(type -> parcelSize == null ? fares.estimate(type, pickup, drop) : parcelQuote(type, pickup, drop, parcelSize))
+                .filter(type -> !pool || poolable(type))
+                .map(type -> quote(type, pickup, drop, parcelSize, pool))
                 .toList();
     }
 
-    /** A parcel costs the ride fare for the same trip times the size multiplier. Decided here, never by the client. */
-    private FareQuote parcelQuote(ServiceType type, Place pickup, Place drop, com.ridebooking.booking.domain.ParcelSize size) {
-        FareQuote ride = fares.estimate(type, pickup, drop);
-        java.math.BigDecimal fare = ride.fare().multiply(parcelRules.multiplierFor(size))
-                .setScale(2, java.math.RoundingMode.HALF_UP);
-        return new FareQuote(type, ride.distanceKm(), ride.estimatedMinutes(), fare, ride.currency());
+    private static boolean poolable(ServiceType type) {
+        return type != ServiceType.BIKE; // a bike carries one rider
+    }
+
+    /**
+     * The price for one vehicle: the ride fare with any surge, then the parcel size or the shared-ride discount.
+     * Decided here, never by the client.
+     */
+    private FareQuote quote(ServiceType type, Place pickup, Place drop, com.ridebooking.booking.domain.ParcelSize parcelSize, boolean pool) {
+        FareQuote base = fares.estimate(type, pickup, drop);
+        java.math.BigDecimal multiplier = surge.multiplierFor(type, pickup);
+        java.math.BigDecimal fare = base.fare().multiply(multiplier);
+        if (parcelSize != null) {
+            fare = fare.multiply(parcelRules.multiplierFor(parcelSize));
+        }
+        if (pool) {
+            fare = fare.multiply(poolProps.fareMultiplier());
+        }
+        return new FareQuote(type, base.distanceKm(), base.estimatedMinutes(), fare.setScale(2, java.math.RoundingMode.HALF_UP),
+                base.currency(), multiplier);
     }
 
     /** The parcel details of these bookings (only parcels are looked up), keyed by booking id. */
@@ -145,24 +176,32 @@ public class BookingService {
     /** @param scheduledFor the pickup time for a ride booked in advance, or null for a ride now */
     public CreateResult create(CurrentUser rider, ServiceType type, Place pickup, Place drop, String idempotencyKey,
                                Instant scheduledFor) {
-        return create(rider, type, pickup, drop, idempotencyKey, scheduledFor, null);
+        return create(rider, new NewBooking(type, pickup, drop, idempotencyKey, scheduledFor, null, false, null));
     }
 
-    /** @param parcel what is being delivered, or null for an ordinary passenger ride */
-    public CreateResult create(CurrentUser rider, ServiceType type, Place pickup, Place drop, String idempotencyKey,
-                               Instant scheduledFor, ParcelOrder parcel) {
+    /** The full request: scheduling, parcel and shared-ride options, and the fare the rider saw. */
+    public CreateResult create(CurrentUser rider, NewBooking cmd) {
         requireRole(rider, CurrentUser.Role.RIDER);
-        if (parcel != null) {
-            parcel.validateFor(type);
+        ServiceType type = cmd.type();
+        if (cmd.parcel() != null) {
+            cmd.parcel().validateFor(type);
         }
-        String key = IdempotencyKey.validated(idempotencyKey);
-        if (scheduledFor != null) {
-            validateSchedule(scheduledFor, clock.instant());
+        if (cmd.pool()) {
+            if (cmd.parcel() != null || cmd.scheduledFor() != null || !poolable(type)) {
+                throw new IllegalArgumentException("Sharing is only available for rides now, in a car, auto or similar (not bikes, parcels or scheduled rides)");
+            }
         }
-        String fingerprint = key == null ? null : RequestFingerprint.of(type, pickup, drop, scheduledFor,
-                parcel == null ? null : parcel.toString());
+        String key = IdempotencyKey.validated(cmd.idempotencyKey());
+        if (cmd.scheduledFor() != null) {
+            validateSchedule(cmd.scheduledFor(), clock.instant());
+        }
+        String extra = (cmd.parcel() == null ? "" : cmd.parcel().toString()) + (cmd.pool() ? "|pool" : "");
+        String fingerprint = key == null ? null : RequestFingerprint.of(type, cmd.pickup(), cmd.drop(), cmd.scheduledFor(),
+                extra.isEmpty() ? null : extra);
+        // priced before the transaction: asking driver-service about demand must not hold a database transaction open
+        FareQuote quote = quote(type, cmd.pickup(), cmd.drop(), cmd.parcel() == null ? null : cmd.parcel().size(), cmd.pool());
         try {
-            return tx.execute(status -> createOnce(rider, type, pickup, drop, key, fingerprint, scheduledFor, parcel));
+            return tx.execute(status -> createOnce(rider, cmd, key, fingerprint, quote));
         } catch (DataIntegrityViolationException | ConcurrencyFailureException lostRace) {
             if (key == null) {
                 throw lostRace; // nothing to deduplicate on: a genuine failure
@@ -182,22 +221,26 @@ public class BookingService {
         }
     }
 
-    private CreateResult createOnce(CurrentUser rider, ServiceType type, Place pickup, Place drop,
-                                    String key, String fingerprint, Instant scheduledFor, ParcelOrder parcel) {
+    private CreateResult createOnce(CurrentUser rider, NewBooking cmd, String key, String fingerprint, FareQuote quote) {
         if (key != null) {
             Optional<CreateResult> existing = replay(rider, key, fingerprint);
             if (existing.isPresent()) {
-                return existing.get();
+                return existing.get(); // a retry of something already booked is answered before any price check
             }
         }
+        if (cmd.expectedFare() != null && quote.fare().compareTo(cmd.expectedFare()) > 0) {
+            throw new FareChangedException(quote.fare(), quote.currency());
+        }
         Instant now = clock.instant();
-        // price is decided here, never trusted from the client
-        FareQuote quote = parcel == null ? fares.estimate(type, pickup, drop) : parcelQuote(type, pickup, drop, parcel.size());
-        Instant searchStart = scheduledFor == null ? null : scheduledFor.minus(scheduling.leadTime());
-        Booking fresh = Booking.request(rider.id(), type, pickup, drop, quote, now, key, fingerprint,
-                scheduledFor, searchStart);
+        Instant searchStart = cmd.scheduledFor() == null ? null : cmd.scheduledFor().minus(scheduling.leadTime());
+        Booking fresh = Booking.request(rider.id(), cmd.type(), cmd.pickup(), cmd.drop(), quote, now, key, fingerprint,
+                cmd.scheduledFor(), searchStart);
+        ParcelOrder parcel = cmd.parcel();
         if (parcel != null) {
             fresh.markParcel(); // before the first save: the column is fixed once written
+        }
+        if (cmd.pool()) {
+            fresh.markPooled();
         }
         Booking booking = bookings.saveAndFlush(fresh);
         if (parcel != null) {
@@ -286,7 +329,13 @@ public class BookingService {
     public Booking accept(UUID id, CurrentUser driver) {
         requireRole(driver, CurrentUser.Role.DRIVER);
         Booking booking = bookings.findById(id).orElseThrow(BookingNotFoundException::new);
-        return change(booking, driver.id(), (b, now) -> b.assignDriver(driver.id(), now));
+        return change(booking, driver.id(), (b, now) -> {
+            boolean changed = b.assignDriver(driver.id(), now);
+            if (changed && b.isPoolRequested()) {
+                b.joinPool(pools.groupFor(driver.id(), b)); // also refuses if this driver can no longer take another rider
+            }
+            return changed;
+        });
     }
 
     /**
@@ -346,7 +395,9 @@ public class BookingService {
     public Booking start(UUID id, CurrentUser driver) {
         Booking started = driverStep(id, driver, (b, now) -> b.start(driver.id(), now));
         // after commit, like the tracking registry: the meter never runs for a trip that did not really start
-        AfterTransaction.onCommit(() -> startMeter(started));
+        if (!started.isPoolRequested()) {
+            AfterTransaction.onCommit(() -> startMeter(started)); // shared rides are not metered
+        }
         return started;
     }
 
@@ -367,8 +418,10 @@ public class BookingService {
     @Transactional
     public Booking complete(UUID id, CurrentUser driver, String deliveryCode) {
         Booking done = driverStep(id, driver, (b, now) -> {
-            if (b.isParcel()) {
-                if (b.getStatus() == BookingStatus.STARTED) {
+            if (b.isParcel() || b.isPoolRequested()) {
+                // parcels and shared rides are charged the quoted fare: with several riders in one car a meter could not
+                // tell whose kilometres are whose
+                if (b.isParcel() && b.getStatus() == BookingStatus.STARTED) {
                     codeGuard.verify(b.getId(), deliveryCode);
                 }
                 return b.complete(driver.id(), now);

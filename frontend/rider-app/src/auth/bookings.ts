@@ -52,6 +52,8 @@ export interface FareQuote {
   estimatedMinutes: number;
   fare: number;
   currency: string;
+  /** 1 = normal price; above 1 means high demand is raising the fare. */
+  surgeMultiplier?: number;
 }
 
 export interface Booking {
@@ -76,6 +78,9 @@ export interface Booking {
   scheduledFor?: string | null;
   /** Present when this booking is a parcel delivery. */
   parcel?: Parcel | null;
+  /** The rider chose to share the car with others going the same way (cheaper fare). */
+  pooled?: boolean;
+  surgeMultiplier?: number;
 }
 
 export interface BookingPage {
@@ -87,8 +92,10 @@ export interface BookingPage {
 export type DriverAction = 'arrive' | 'start' | 'complete';
 
 /** Prices for every service type. The server computes them; the client never sends a price. */
-export const estimateFares = (pickup: Place, drop: Place, parcelSize?: ParcelSize) =>
-  api<FareQuote[]>('/api/bookings/estimate', { body: parcelSize ? { pickup, drop, parcelSize } : { pickup, drop } });
+export const estimateFares = (pickup: Place, drop: Place, options: { parcelSize?: ParcelSize; pool?: boolean } = {}) =>
+  api<FareQuote[]>('/api/bookings/estimate', {
+    body: { pickup, drop, ...(options.parcelSize ? { parcelSize: options.parcelSize } : {}), ...(options.pool ? { pool: true } : {}) },
+  });
 
 /**
  * Books a ride. Pass an idempotency key (see RetryKey) so that retrying the same request returns the booking
@@ -100,9 +107,16 @@ export const createBooking = (
   scheduledFor?: string,
   /** Send a parcel instead of a passenger; serviceType is then the vehicle that carries it. */
   parcel?: ParcelInput,
+  options: {
+    /** Share the car with others going the same way, for a lower fare. */
+    pool?: boolean;
+    /** The fare the rider saw. If it has gone up the server refuses with FARE_CHANGED instead of charging more. */
+    expectedFare?: number;
+  } = {},
 ) =>
   api<Booking>('/api/bookings', {
-    body: { serviceType, pickup, drop, ...(scheduledFor ? { scheduledFor } : {}), ...(parcel ? { parcel } : {}) },
+    body: { serviceType, pickup, drop, ...(scheduledFor ? { scheduledFor } : {}), ...(parcel ? { parcel } : {}),
+            ...(options.pool ? { pool: true } : {}), ...(options.expectedFare !== undefined ? { expectedFare: options.expectedFare } : {}) },
     headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
   });
 

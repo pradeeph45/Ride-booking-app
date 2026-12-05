@@ -26,7 +26,7 @@ describe('parcel delivery API calls', () => {
     fetchMock.mockImplementation(async () => json(200, []));
 
     await estimateFares(A, B);
-    await estimateFares(A, B, 'LARGE');
+    await estimateFares(A, B, { parcelSize: 'LARGE' });
 
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('parcelSize');
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).parcelSize).toBe('LARGE');

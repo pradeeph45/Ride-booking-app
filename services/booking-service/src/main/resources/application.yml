@@ -46,6 +46,22 @@ ridebooking:
     min-notice: 15m             # a scheduled pickup must be at least this far ahead
     max-ahead: 30d
     lead-time: 10m              # the search for a driver starts this long before the pickup time
+  surge:
+    enabled: false              # OFF until the business chooses the numbers below
+    demand-radius-km: 3         # open requests this close to the pickup count as demand
+    supply-radius-km: 5         # drivers this close count as supply
+    demand-window: 10m
+    tier1-ratio: 1.5            # requests per driver at which each multiplier starts
+    tier1-multiplier: 1.20
+    tier2-ratio: 2.5
+    tier2-multiplier: 1.50
+    tier3-ratio: 4
+    tier3-multiplier: 2.00
+  pool:
+    fare-multiplier: 0.70       # a shared ride costs the normal fare times this
+    max-riders: 3               # most riders in one car
+    pickup-radius-km: 1.0       # a new rider's pickup must be this close to everyone in the car
+    drop-radius-km: 1.5
   parcel:
     small-multiplier: 1.00      # a parcel costs the vehicle's ride fare times this, by size
     medium-multiplier: 1.25

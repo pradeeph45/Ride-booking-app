@@ -121,7 +121,8 @@ export default function Driver() {
   const [profile, setProfile] = useState<DriverProfile | null | undefined>(undefined); // undefined = still loading
   const [editing, setEditing] = useState(false);
   const [offers, setOffers] = useState<Offer[]>([]);
-  const [active, setActive] = useState<Booking | null>(null);
+  const [activeList, setActiveList] = useState<Booking[]>([]); // more than one when the car is shared
+  const active: Booking | null = activeList[0] ?? null;
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deliveryCode, setDeliveryCode] = useState('');
@@ -156,7 +157,7 @@ export default function Driver() {
     try {
       const [live, mine] = await Promise.all([myOffers(), listBookings({ limit: 10 })]);
       setOffers(live);
-      setActive(mine.items.find((b) => ACTIVE.includes(b.status)) ?? null);
+      setActiveList(mine.items.filter((b) => ACTIVE.includes(b.status)));
     } catch {
       /* a failed poll just means we look again in a moment */
     }
@@ -272,7 +273,8 @@ export default function Driver() {
 
       {message && <div role="alert" className="alert error">{message}</div>}
 
-      {online && offer && !active && (
+      {online && offer && (!active || offer.pooled) && ( // a shared ride can be added to the trip in progress
+
         <OfferCard offer={offer} busy={busy} onAccept={() => answer(offer, 'accept')} onReject={() => answer(offer, 'reject')} />
       )}
 
@@ -286,44 +288,44 @@ export default function Driver() {
         </div>
       )}
 
-      {active && (
-        <article className="card trip" aria-label="Current trip">
+      {activeList.map((trip) => (
+        <article key={trip.id} className="card trip" aria-label="Current trip">
           <div className="trip-head">
-            <span className="v-icon" aria-hidden="true">{SERVICE_ICONS[active.serviceType]}</span>
+            <span className="v-icon" aria-hidden="true">{SERVICE_ICONS[trip.serviceType]}</span>
             <div className="grow">
-              <div className="name">{SERVICE_LABELS[active.serviceType]}</div>
-              <div className="hint">{active.distanceKm} km · ~{active.estimatedMinutes} min</div>
+              <div className="name">{SERVICE_LABELS[trip.serviceType]}</div>
+              <div className="hint">{trip.distanceKm} km · ~{trip.estimatedMinutes} min</div>
             </div>
-            <StatusPill status={active.status} />
+            <StatusPill status={trip.status} />
           </div>
-          <Stops trip={active} />
-          <TripProgress status={active.status} />
+          <Stops trip={trip} />
+          <TripProgress status={trip.status} />
           <div className="trip-foot">
-            <span className="price">{formatMoney(active.estimatedFare, active.currency)}</span>
+            <span className="price">{formatMoney(trip.estimatedFare, trip.currency)}</span>
           </div>
-          {active.parcel && (
+          {trip.parcel && (
             <div className="alert info" aria-label="Parcel details">
-              📦 {active.parcel.description} · {active.parcel.size.toLowerCase()} · {active.parcel.weightKg} kg
+              📦 {trip.parcel.description} · {trip.parcel.size.toLowerCase()} · {trip.parcel.weightKg} kg
               <div className="hint">
-                {active.status === 'STARTED'
-                  ? `Deliver to ${active.parcel.receiverName ?? 'the receiver'} ${active.parcel.receiverPhone ?? ''}`
-                  : `Collect from ${active.parcel.senderName ?? 'the sender'} ${active.parcel.senderPhone ?? ''}`}
+                {trip.status === 'STARTED'
+                  ? `Deliver to ${trip.parcel.receiverName ?? 'the receiver'} ${trip.parcel.receiverPhone ?? ''}`
+                  : `Collect from ${trip.parcel.senderName ?? 'the sender'} ${trip.parcel.senderPhone ?? ''}`}
               </div>
-              {active.parcel.notes && <div className="hint">Note: {active.parcel.notes}</div>}
+              {trip.parcel.notes && <div className="hint">Note: {trip.parcel.notes}</div>}
             </div>
           )}
-          {active.parcel && active.status === 'STARTED' && (
+          {trip.parcel && trip.status === 'STARTED' && (
             <label className="field">Receiver's delivery code
               <input inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" value={deliveryCode}
                      onChange={(e) => setDeliveryCode(e.target.value.replace(/\D/g, ''))} />
             </label>
           )}
-          <button className="btn lg block" disabled={busy || (!!active.parcel && active.status === 'STARTED' && deliveryCode.length !== 4)}
-                  onClick={() => step(active, NEXT_STEP[active.status].action)}>
-            {active.parcel && active.status === 'STARTED' ? 'Confirm delivery' : NEXT_STEP[active.status].label}
+          <button className="btn lg block" disabled={busy || (!!trip.parcel && trip.status === 'STARTED' && deliveryCode.length !== 4)}
+                  onClick={() => step(trip, NEXT_STEP[trip.status].action)}>
+            {trip.parcel && trip.status === 'STARTED' ? 'Confirm delivery' : NEXT_STEP[trip.status].label}
           </button>
         </article>
-      )}
+      ))}
 
       {online && (
         <div className="card">

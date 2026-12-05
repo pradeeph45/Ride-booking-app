@@ -125,6 +125,7 @@ public abstract class BookingIntegrationTest {
         ratingStats.deleteAll();
         offers.deleteAll();
         history.deleteAll();
+        jdbc.update("DELETE FROM parcel_details");
         bookings.deleteAll();
         redis.getConnectionFactory().getConnection().serverCommands().flushAll();
         directory.clear();

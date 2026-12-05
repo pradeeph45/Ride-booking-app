@@ -34,7 +34,7 @@ public class FareSettlement {
             return meter.reading(booking.getId())
                     .filter(r -> r.steps() >= MIN_STEPS)
                     .map(r -> fares.metered(booking.getServiceType(), booking.getEstimatedFare(), r.meters(),
-                            Math.max(0, (now.toEpochMilli() - r.startedAt()) / 1000)));
+                            Math.max(0, (now.toEpochMilli() - r.startedAt()) / 1000), booking.getSurgeMultiplier()));
         } catch (RuntimeException e) {
             log.warn("Could not read the trip meter for booking {}; completing at the estimate", booking.getId(), e);
             return Optional.empty();

@@ -57,4 +57,23 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, JpaSpec
     @Modifying
     @Query("update Booking b set b.dispatchAfter = :when where b.id = :id and b.status = com.ridebooking.booking.domain.BookingStatus.REQUESTED")
     int deferDispatch(@Param("id") UUID id, @Param("when") Instant when);
+
+    /** Rides waiting for a driver near a pickup (a bounding box), made recently: the demand side of surge pricing. */
+    @Query("select count(b) from Booking b where b.status = com.ridebooking.booking.domain.BookingStatus.REQUESTED "
+            + "and b.serviceType = :type and b.scheduledFor is null and b.createdAt >= :since "
+            + "and b.pickup.lat between :minLat and :maxLat and b.pickup.lng between :minLng and :maxLng")
+    long countOpenRequestsIn(@Param("type") ServiceType type, @Param("since") Instant since,
+                             @Param("minLat") double minLat, @Param("maxLat") double maxLat,
+                             @Param("minLng") double minLng, @Param("maxLng") double maxLng);
+
+    /** Shared rides that currently have a driver, of one service type: the cars that might take another rider. */
+    @Query("select b from Booking b where b.poolRequested = true and b.driverId is not null and b.serviceType = :type "
+            + "and b.status in (com.ridebooking.booking.domain.BookingStatus.MATCHED, "
+            + "com.ridebooking.booking.domain.BookingStatus.ARRIVED, com.ridebooking.booking.domain.BookingStatus.STARTED)")
+    List<Booking> findActivePoolMembers(@Param("type") ServiceType type);
+
+    /** All of a driver's rides in progress, locked, so two accepts for the same driver take turns. */
+    @Query(value = "SELECT b.* FROM bookings b WHERE b.driver_id = :driverId AND b.status IN ('MATCHED','ARRIVED','STARTED') "
+            + "FOR UPDATE", nativeQuery = true)
+    List<Booking> lockActiveFor(@Param("driverId") UUID driverId);
 }

@@ -58,10 +58,15 @@ public class FareCalculator {
      * @param seconds time between start and complete
      */
     public MeteredFare metered(ServiceType type, BigDecimal estimatedFare, double meters, long seconds) {
+        return metered(type, estimatedFare, meters, seconds, BigDecimal.ONE);
+    }
+
+    /** As above for a trip quoted with a surge multiplier: what was driven is priced with the same multiplier. */
+    public MeteredFare metered(ServiceType type, BigDecimal estimatedFare, double meters, long seconds, BigDecimal surge) {
         Policy policy = POLICIES.get(type);
         BigDecimal distance = BigDecimal.valueOf(meters / 1000.0).setScale(2, RoundingMode.HALF_UP);
         int minutes = (int) Math.max(1, Math.ceil(seconds / 60.0));
-        BigDecimal raw = price(policy, distance, minutes);
+        BigDecimal raw = price(policy, distance, minutes).multiply(surge).setScale(2, RoundingMode.HALF_UP);
         BigDecimal ceiling = estimatedFare.multiply(METERED_CAP).setScale(2, RoundingMode.HALF_UP);
         boolean capped = raw.compareTo(ceiling) > 0;
         return new MeteredFare(distance, minutes, capped ? ceiling : raw, capped);

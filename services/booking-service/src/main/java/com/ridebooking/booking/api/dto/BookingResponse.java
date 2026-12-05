@@ -17,7 +17,8 @@ public record BookingResponse(
         BigDecimal distanceKm, int estimatedMinutes, BigDecimal estimatedFare, BigDecimal finalFare,
         String currency, UUID driverId, Instant createdAt, Instant updatedAt,
         BigDecimal actualDistanceKm, Integer actualMinutes, FareSource fareSource,
-        BigDecimal cancellationFee, Instant scheduledFor, ParcelResponse parcel) {
+        BigDecimal cancellationFee, Instant scheduledFor, ParcelResponse parcel,
+        boolean pooled, BigDecimal surgeMultiplier) {
 
     public static BookingResponse from(Booking b) {
         return from(b, null);
@@ -29,6 +30,7 @@ public record BookingResponse(
                 PlaceDto.from(b.getDrop()), b.getDistanceKm(), b.getEstimatedMinutes(), b.getEstimatedFare(),
                 b.getFinalFare(), b.getCurrency(), b.getDriverId(), b.getCreatedAt(), b.getUpdatedAt(),
                 b.getActualDistanceKm(), b.getActualMinutes(), b.getFareSource(), b.getCancellationFee(),
-                b.getScheduledFor(), parcel);
+                b.getScheduledFor(), parcel,
+                b.isPoolRequested(), b.getSurgeMultiplier());
     }
 }

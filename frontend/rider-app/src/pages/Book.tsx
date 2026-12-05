@@ -27,6 +27,7 @@ const fieldsFrom = (p: LatLng, address: string): Fields => ({ lat: String(roundC
 const MESSAGES: Record<string, string> = {
   INVALID_REQUEST: 'Pickup and drop are too close together, the location is invalid, or the parcel does not fit that vehicle.',
   VALIDATION_FAILED: 'Please check the locations and, for a parcel, every parcel field (phone numbers need 7 to 15 digits).',
+  FARE_CHANGED: 'The fare went up while you were booking. Check the new fares below and book again.',
 };
 
 interface ParcelFields {
@@ -141,6 +142,7 @@ export default function Book() {
   const [checking, setChecking] = useState(false);
   const [booking, setBooking] = useState(false);
   const [isParcel, setIsParcel] = useState(false);
+  const [pool, setPool] = useState(false);
   const [parcel, setParcel] = useState<ParcelFields>(EMPTY_PARCEL);
   const [later, setLater] = useState(false);
   const [when, setWhen] = useState(''); // datetime-local value, in the rider's own time zone
@@ -195,8 +197,9 @@ export default function Book() {
     setChecking(true);
     setError(null);
     try {
-      setQuotes(await estimateFares(toPlace(pickup), toPlace(drop), isParcel ? parcel.size : undefined));
+      setQuotes(await estimateFares(toPlace(pickup), toPlace(drop), { parcelSize: isParcel ? parcel.size : undefined, pool }));
       if (isParcel) setChoice((c) => (c === 'BIKE' || c === 'AUTO' || c === 'CAR_MINI' ? c : 'AUTO'));
+      if (pool) setChoice((c) => (c === 'BIKE' ? 'CAR_MINI' : c));
     } catch (err) {
       setQuotes(null);
       fail(err);
@@ -220,12 +223,15 @@ export default function Book() {
         scheduledFor = at.toISOString();
       }
       const parcelInput = isParcel ? toParcelInput(parcel) : undefined;
-      const key = retryKey.current.keyFor(JSON.stringify([choice, pickupPlace, dropPlace, scheduledFor ?? null, parcelInput ?? null]));
-      await createBooking(choice, pickupPlace, dropPlace, key, scheduledFor, parcelInput);
+      const key = retryKey.current.keyFor(JSON.stringify([choice, pickupPlace, dropPlace, scheduledFor ?? null, parcelInput ?? null, pool]));
+      await createBooking(choice, pickupPlace, dropPlace, key, scheduledFor, parcelInput, {
+        pool, expectedFare: quotes?.find((q) => q.serviceType === choice)?.fare, // the price the rider is looking at
+      });
       retryKey.current.clear(); // done: booking this same trip again later is a new booking
       navigate('/trips');
     } catch (err) {
       // keep the key: pressing Book again after an error is a retry of the SAME booking
+      if (err instanceof ApiError && err.code === 'FARE_CHANGED') setQuotes(null);
       fail(err);
       setBooking(false);
       inFlight.current = false;
@@ -277,8 +283,9 @@ export default function Book() {
         />
 
         <div className="segmented" role="group" aria-label="What are you sending?">
-          <button type="button" className={!isParcel ? 'on' : ''} onClick={() => { setIsParcel(false); reset(); }}>🧍 Ride</button>
-          <button type="button" className={isParcel ? 'on' : ''} onClick={() => { setIsParcel(true); reset(); }}>📦 Parcel</button>
+          <button type="button" className={!isParcel && !pool ? 'on' : ''} onClick={() => { setIsParcel(false); setPool(false); reset(); }}>🧍 Ride</button>
+          <button type="button" className={pool ? 'on' : ''} onClick={() => { setIsParcel(false); setPool(true); setLater(false); reset(); }}>👥 Share &amp; save</button>
+          <button type="button" className={isParcel ? 'on' : ''} onClick={() => { setIsParcel(true); setPool(false); reset(); }}>📦 Parcel</button>
         </div>
         {isParcel && (
           <fieldset className="parcel-fields">
@@ -328,6 +335,7 @@ export default function Book() {
                   <span>
                     <div className="v-price">{formatMoney(q.fare, q.currency)}</div>
                     <div className="v-meta">~{q.estimatedMinutes} min</div>
+                    {(q.surgeMultiplier ?? 1) > 1 && <div className="v-meta">⚡ {q.surgeMultiplier}× high demand</div>}
                   </span>
                 </label>
               </li>
@@ -335,7 +343,7 @@ export default function Book() {
           </ul>
           <div className="field">
             <label>
-              <input type="checkbox" checked={later} onChange={(e) => setLater(e.target.checked)} /> Schedule for later
+              <input type="checkbox" checked={later} disabled={pool} onChange={(e) => setLater(e.target.checked)} /> Schedule for later
             </label>
             {later && (
               <input type="datetime-local" aria-label="Pickup date and time" value={when}
@@ -346,7 +354,7 @@ export default function Book() {
           </div>
           <div className="sticky-cta">
             <button className="btn lg block" onClick={book} disabled={booking}>
-              {booking ? 'Booking…' : `${later ? 'Schedule' : isParcel ? 'Send with' : 'Book'} ${SERVICE_LABELS[choice]}${chosen ? ` · ${formatMoney(chosen.fare, chosen.currency)}` : ''}`}
+              {booking ? 'Booking…' : `${later ? 'Schedule' : isParcel ? 'Send with' : pool ? 'Share with' : 'Book'} ${SERVICE_LABELS[choice]}${chosen ? ` · ${formatMoney(chosen.fare, chosen.currency)}` : ''}`}
             </button>
           </div>
           <p className="hint" style={{ textAlign: 'center' }}>Fares are estimates and are confirmed by our servers when you book.</p>

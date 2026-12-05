@@ -124,6 +124,18 @@ public class Booking {
     @Column(name = "is_parcel", nullable = false, updatable = false)
     private boolean parcel;
 
+    /** The surge multiplier that was in the quoted fare (1.00 = none). */
+    @Column(name = "surge_multiplier", nullable = false, updatable = false, precision = 4, scale = 2)
+    private BigDecimal surgeMultiplier = new BigDecimal("1.00");
+
+    /** The rider agreed to share the car with others going the same way. Fixed at creation. */
+    @Column(name = "pool_requested", nullable = false, updatable = false)
+    private boolean poolRequested;
+
+    /** Riders in the same car share this id. Set when a driver accepts a shared ride; cleared if that driver gives it up. */
+    @Column(name = "pool_group_id", columnDefinition = "BINARY(16)")
+    private UUID poolGroupId;
+
     @Version
     private long version;
 
@@ -161,6 +173,7 @@ public class Booking {
         b.estimatedMinutes = quote.estimatedMinutes();
         b.estimatedFare = quote.fare();
         b.currency = quote.currency();
+        b.surgeMultiplier = quote.surgeMultiplier();
         b.createdAt = now;
         b.updatedAt = now;
         b.dispatchAfter = now;
@@ -170,6 +183,17 @@ public class Booking {
             b.dispatchAfter = searchStart; // matching leaves the ride alone until then
         }
         return b;
+    }
+
+    /** Marks a brand-new booking as a shared ride. Call before it is first saved. */
+    public Booking markPooled() {
+        this.poolRequested = true;
+        return this;
+    }
+
+    /** Puts this ride in a car group (done when the driver accepts a shared ride). */
+    public void joinPool(UUID groupId) {
+        this.poolGroupId = groupId;
     }
 
     /** Marks a brand-new booking as a parcel delivery. Call before it is first saved. */
@@ -215,6 +239,7 @@ public class Booking {
         requireAssignedDriver(driver);
         moveTo(BookingStatus.REQUESTED, now); // only MATCHED and ARRIVED may go back; anything else is refused
         this.driverId = null;
+        this.poolGroupId = null; // back to matching on its own; the other riders keep their driver
         this.matchedAt = null;
         this.arrivedAt = null;
         this.dispatchAfter = now;
@@ -336,6 +361,9 @@ public class Booking {
     public Instant getArrivedAt() { return arrivedAt; }
     public BigDecimal getCancellationFee() { return cancellationFee; }
     public boolean isParcel() { return parcel; }
+    public boolean isPoolRequested() { return poolRequested; }
+    public UUID getPoolGroupId() { return poolGroupId; }
+    public BigDecimal getSurgeMultiplier() { return surgeMultiplier; }
     public Instant getScheduledFor() { return scheduledFor; }
     public Instant getSearchStartedAt() { return searchStartedAt; }
     public Instant getDispatchAfter() { return dispatchAfter; }

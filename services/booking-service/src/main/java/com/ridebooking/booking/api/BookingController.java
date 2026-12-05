@@ -10,6 +10,7 @@ import com.ridebooking.booking.application.BookingPage;
 import com.ridebooking.booking.application.BookingService;
 import com.ridebooking.booking.application.CreateResult;
 import com.ridebooking.booking.application.CurrentUser;
+import com.ridebooking.booking.application.NewBooking;
 import com.ridebooking.booking.domain.BookingStatus;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -47,7 +48,8 @@ public class BookingController {
 
     @PostMapping("/estimate")
     public List<FareQuoteResponse> estimate(@Valid @RequestBody FareEstimateRequest request) {
-        return service.estimate(request.pickup().toDomain(), request.drop().toDomain(), request.parcelSize())
+        return service.estimate(request.pickup().toDomain(), request.drop().toDomain(), request.parcelSize(),
+                        Boolean.TRUE.equals(request.pool()))
                 .stream().map(FareQuoteResponse::from).toList();
     }
 
@@ -60,9 +62,10 @@ public class BookingController {
     public ResponseEntity<BookingResponse> create(@AuthenticationPrincipal Jwt jwt,
                                                   @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
                                                   @Valid @RequestBody CreateBookingRequest request) {
-        CreateResult result = service.create(CurrentUser.from(jwt), request.serviceType(),
+        CreateResult result = service.create(CurrentUser.from(jwt), new NewBooking(request.serviceType(),
                 request.pickup().toDomain(), request.drop().toDomain(), idempotencyKey, request.scheduledFor(),
-                request.parcel() == null ? null : request.parcel().toOrder());
+                request.parcel() == null ? null : request.parcel().toOrder(), Boolean.TRUE.equals(request.pool()),
+                request.expectedFare()));
         BookingResponse body = views.of(CurrentUser.from(jwt).id(), result.booking());
         return result.replayed()
                 ? ResponseEntity.ok().header("Idempotent-Replayed", "true").body(body)

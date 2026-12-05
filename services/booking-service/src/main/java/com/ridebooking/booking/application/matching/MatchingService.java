@@ -48,11 +48,13 @@ public class MatchingService {
     private final com.ridebooking.booking.domain.RatingStatsRepository ratingStats;
     private final RankingProperties ranking;
     private final com.ridebooking.booking.domain.BookingStatusChangeRepository history;
+    private final com.ridebooking.booking.application.pool.PoolService pools;
 
     public MatchingService(BookingService bookingService, BookingRepository bookings, RideOfferRepository offers, DriverDirectory directory,
                            DriverReservations reservations, MatchingProperties props, Clock clock, TransactionTemplate tx,
                            com.ridebooking.booking.domain.RatingStatsRepository ratingStats, RankingProperties ranking,
-                           com.ridebooking.booking.domain.BookingStatusChangeRepository history) {
+                           com.ridebooking.booking.domain.BookingStatusChangeRepository history,
+                           com.ridebooking.booking.application.pool.PoolService pools) {
         this.bookings = bookings;
         this.offers = offers;
         this.directory = directory;
@@ -64,6 +66,7 @@ public class MatchingService {
         this.ratingStats = ratingStats;
         this.ranking = ranking;
         this.history = history;
+        this.pools = pools;
     }
 
     /** One matching pass: expire stale offers, then offer every waiting ride to a driver. Returns offers created. */
@@ -126,6 +129,21 @@ public class MatchingService {
                 return false; // another instance has it, someone accepted/cancelled it, or an offer is already live
             }
             Set<UUID> alreadyAsked = offers.driverIdsOfferedTo(ride.getId());
+
+            // a shared ride is first offered to a car that already has riders going the same way and has room
+            if (ride.isPoolRequested()) {
+                for (com.ridebooking.booking.application.pool.PoolService.PoolHost host : pools.hostsFor(ride)) {
+                    if (alreadyAsked.contains(host.driverId())) {
+                        continue;
+                    }
+                    if (!reservations.tryReserve(host.driverId(), ride.getId(), props.offerTtl().plus(RESERVATION_GRACE))) {
+                        continue;
+                    }
+                    AfterTransaction.onRollback(() -> reservations.release(host.driverId(), ride.getId()));
+                    offers.saveAndFlush(RideOffer.offer(ride.getId(), host.driverId(), host.pickupDistanceKm(), now, props.offerTtl()));
+                    return true;
+                }
+            }
             Set<UUID> busy = nearby.isEmpty() ? Set.of() : bookings.findBusyDrivers(nearby.stream().map(NearbyDriver::driverId).toList());
 
             for (NearbyDriver driver : nearby) {

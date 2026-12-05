@@ -1,7 +1,9 @@
 package com.ridebooking.tracking.application;
 
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.boot.json.JsonParserFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -43,6 +45,26 @@ public class TrackingAccess {
         } catch (IllegalArgumentException corrupt) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * Every live trip this driver is on. Normally one; a shared car has one per rider, and each of them must see the
+     * car move. Includes the single-trip pointer, so entries written the older way keep working.
+     */
+    public Set<UUID> activeBookingsOf(UUID driverId) {
+        Set<UUID> ids = new LinkedHashSet<>();
+        activeBookingOf(driverId).ifPresent(ids::add);
+        Set<String> members = redis.opsForSet().members("tracking:driver-trips:" + driverId);
+        if (members != null) {
+            for (String m : members) {
+                try {
+                    ids.add(UUID.fromString(m));
+                } catch (IllegalArgumentException corrupt) {
+                    // an unreadable entry is skipped, never an error
+                }
+            }
+        }
+        return ids;
     }
 
     public Optional<LocationSnapshot> lastLocation(UUID driverId) {

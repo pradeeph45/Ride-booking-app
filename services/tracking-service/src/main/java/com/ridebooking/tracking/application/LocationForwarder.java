@@ -35,8 +35,9 @@ public class LocationForwarder {
             if (position.isEmpty()) {
                 return;
             }
-            access.activeBookingOf(driverId).ifPresent(bookingId ->
-                    messaging.convertAndSend("/topic/bookings/" + bookingId + "/location", position.get().toJson()));
+            for (UUID bookingId : access.activeBookingsOf(driverId)) { // one per rider in a shared car
+                messaging.convertAndSend("/topic/bookings/" + bookingId + "/location", position.get().toJson());
+            }
         } catch (RuntimeException ignored) {
             log.debug("Ignored an unreadable location message");
         }

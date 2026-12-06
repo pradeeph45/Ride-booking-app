@@ -46,6 +46,8 @@ ridebooking:
     min-notice: 15m             # a scheduled pickup must be at least this far ahead
     max-ahead: 30d
     lead-time: 10m              # the search for a driver starts this long before the pickup time
+    late-warning: 5m            # still no driver this long before pickup: warn the rider
+    pickup-grace: 5m            # a scheduled ride keeps searching until this long AFTER its pickup time
   surge:
     enabled: false              # OFF until the business chooses the numbers below
     demand-radius-km: 3         # open requests this close to the pickup count as demand

@@ -82,18 +82,22 @@ class ScheduledRideIT extends BookingIntegrationTest {
     }
 
     @Test
-    void theNoDriverTimeoutCountsFromWhenTheSearchOpensNotFromWhenItWasBooked() throws Exception {
+    void aScheduledRideKeepsSearchingPastTheOrdinaryTimeoutAndClosesOnlyAfterItsPickupTime() throws Exception {
         UUID ride = idOf(bookFor(alice, clock.instant().plus(Duration.ofHours(2)), null).andExpect(status().isCreated()));
 
         clock.advance(Duration.ofMinutes(105)); // booked 105 minutes ago, search not open yet
         matching.tick();
         assertThat(statusOf(ride)).isEqualTo(BookingStatus.REQUESTED); // would be EXPIRED if it counted from creation
 
-        clock.advance(Duration.ofMinutes(7)); // +112: the search opened at +110, its 3 minute window ends at +113
+        clock.advance(Duration.ofMinutes(12)); // +117: the search opened at +110, an ordinary ride would have closed at +113
         matching.tick();
         assertThat(statusOf(ride)).isEqualTo(BookingStatus.REQUESTED);
 
-        clock.advance(Duration.ofMinutes(2)); // +114: the search has run for 4 minutes with nobody
+        clock.advance(Duration.ofMinutes(6)); // +123: past the pickup time (+120) but inside the 5 minute grace
+        matching.tick();
+        assertThat(statusOf(ride)).isEqualTo(BookingStatus.REQUESTED);
+
+        clock.advance(Duration.ofMinutes(3)); // +126: the grace is over
         matching.tick();
         assertThat(statusOf(ride)).isEqualTo(BookingStatus.EXPIRED);
     }

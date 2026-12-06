@@ -100,7 +100,8 @@ class ParcelDeliveryTest {
     void parcelFareIsTheRideFareTimesTheSizeMultiplier() {
         BookingService service = new BookingService(null, null, new FareCalculator(), Clock.fixed(Instant.EPOCH, ZoneOffset.UTC),
                 null, null, null, null, null, null, null, null, null,
-                new ScheduleProperties(Duration.ofMinutes(15), Duration.ofDays(30), Duration.ofMinutes(10)), RULES, null, null,
+                new ScheduleProperties(Duration.ofMinutes(15), Duration.ofDays(30), Duration.ofMinutes(10),
+                        Duration.ofMinutes(5), Duration.ofMinutes(5)), RULES, null, null,
                 new com.ridebooking.booking.application.PoolProperties(new BigDecimal("0.70"), 3, 1.0, 1.5), null,
                 new com.ridebooking.booking.application.surge.SurgeService(
                         new com.ridebooking.booking.application.surge.SurgeProperties(false, 3, 5, Duration.ofMinutes(10),

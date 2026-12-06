@@ -120,6 +120,10 @@ export const createBooking = (
     headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
   });
 
+/** Moves a scheduled ride to a new pickup time (ISO-8601). Only works while no driver has the ride. */
+export const rescheduleBooking = (id: string, scheduledFor: string) =>
+  api<Booking>(`/api/bookings/${id}/reschedule`, { body: { scheduledFor } });
+
 export const cancelBooking = (id: string) => api<Booking>(`/api/bookings/${id}/cancel`, { method: 'POST' });
 
 /** My bookings, newest first. Pass the previous page's nextCursor to get the next page. */

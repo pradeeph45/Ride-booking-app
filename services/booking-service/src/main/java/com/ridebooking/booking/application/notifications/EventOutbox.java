@@ -34,15 +34,15 @@ public class EventOutbox {
         Type type = switch (b.getStatus()) {
             case MATCHED -> Type.RIDE_MATCHED;
             case ARRIVED -> Type.DRIVER_ARRIVED;
-            case STARTED -> Type.TRIP_STARTED;
-            case COMPLETED -> Type.TRIP_COMPLETED;
+            case STARTED -> b.isParcel() ? Type.PARCEL_PICKED_UP : Type.TRIP_STARTED;
+            case COMPLETED -> b.isParcel() ? Type.PARCEL_DELIVERED : Type.TRIP_COMPLETED;
             case CANCELLED -> Type.RIDE_CANCELLED;
-            case EXPIRED -> Type.RIDE_EXPIRED;
+            case EXPIRED -> b.getScheduledFor() != null ? Type.SCHEDULED_NO_DRIVER : Type.RIDE_EXPIRED;
             case NO_SHOW -> Type.RIDE_NO_SHOW;
             default -> null;
         };
         if (type != null) {
-            save(type, b, type == Type.TRIP_COMPLETED ? b.getFinalFare() : null, null);
+            save(type, b, type == Type.TRIP_COMPLETED || type == Type.PARCEL_DELIVERED ? b.getFinalFare() : null, null);
         }
     }
 
@@ -50,6 +50,35 @@ public class EventOutbox {
     @Transactional(propagation = Propagation.MANDATORY)
     public void driverCancelled(Booking b) {
         save(Type.DRIVER_CANCELLED, b, null, null);
+    }
+
+    /** A ride was booked for later. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void rideScheduled(Booking b) {
+        save(Type.RIDE_SCHEDULED, b, null, null);
+    }
+
+    /** The driver search for a scheduled ride has begun. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void scheduledSearchStarted(Booking b) {
+        save(Type.SCHEDULED_SEARCH_STARTED, b, null, null);
+    }
+
+    /** Pickup is close and there is still no driver. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void scheduledStillSearching(Booking b) {
+        save(Type.SCHEDULED_STILL_SEARCHING, b, null, null);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void rideRescheduled(Booking b) {
+        save(Type.RIDE_RESCHEDULED, b, null, null);
+    }
+
+    /** Another rider joined the car this booking is in (the event is about THIS booking's rider). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void poolRiderJoined(Booking existing) {
+        save(Type.POOL_RIDER_JOINED, existing, null, null);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

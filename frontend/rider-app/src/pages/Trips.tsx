@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  SERVICE_ICONS, SERVICE_LABELS, cancelBooking, fareNote, formatMoney, listBookings, type Booking, type BookingStatus,
+  SERVICE_ICONS, SERVICE_LABELS, cancelBooking, rescheduleBooking, fareNote, formatMoney, listBookings, type Booking, type BookingStatus,
 } from '../auth/bookings';
 import { haversineKm } from '../map/geo';
 import RouteMap from '../map/RouteMap';
 import { useLiveDriver } from '../tracking/useLiveDriver';
-import { timeAgo } from '../ui/format';
+import { timeAgo, toLocalInput } from '../ui/format';
 import PaymentPanel from '../ui/PaymentPanel';
 import { MyRatingBadge, RatingWidget } from '../ui/RatingWidget';
 import StatusPill from '../ui/StatusPill';
@@ -77,6 +77,8 @@ export default function Trips() {
   const [extraPages, setExtraPages] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null); // the scheduled trip whose time is being changed
+  const [newTime, setNewTime] = useState('');
 
   const loadFirst = useCallback(async () => {
     try {
@@ -105,6 +107,25 @@ export default function Trips() {
     setTrips((t) => [...t, ...page.items]);
     setNext(page.nextCursor);
     setExtraPages(true);
+  }
+
+  async function reschedule(id: string) {
+    const at = new Date(newTime);
+    if (!newTime || Number.isNaN(at.getTime())) {
+      setError('Choose a new pickup date and time.');
+      return;
+    }
+    try {
+      await rescheduleBooking(id, at.toISOString());
+      setEditing(null);
+      setError(null);
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      setError(status === 409
+        ? 'This ride can no longer be moved: a driver already has it, or it is closed.'
+        : 'Pick a time between 15 minutes and 30 days from now.');
+    }
+    await loadFirst();
   }
 
   async function cancel(id: string) {
@@ -163,6 +184,22 @@ export default function Trips() {
           </div>
 
           <Stops trip={t} />
+          {t.scheduledFor && t.status === 'REQUESTED' && (
+            <div className="hint">
+              {editing === t.id ? (
+                <>
+                  <input type="datetime-local" aria-label="New pickup date and time" value={newTime}
+                         min={toLocalInput(new Date(Date.now() + 15 * 60_000))} onChange={(e) => setNewTime(e.target.value)} />
+                  {' '}<button className="btn sm" onClick={() => reschedule(t.id)}>Save new time</button>
+                  {' '}<button className="btn ghost sm" onClick={() => setEditing(null)}>Keep current time</button>
+                </>
+              ) : (
+                <button className="btn secondary sm" onClick={() => { setEditing(t.id); setNewTime(toLocalInput(new Date(t.scheduledFor!))); }}>
+                  Change pickup time
+                </button>
+              )}
+            </div>
+          )}
           {t.pooled && <div className="hint">👥 Shared ride: you may share the car with others going the same way, at a lower fare.</div>}
           {!TERMINAL.includes(t.status) && <LiveTripMap trip={t} />}
 

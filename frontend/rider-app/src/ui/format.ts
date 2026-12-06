@@ -81,3 +81,7 @@ export function formatRating(average: number | null, count: number): string | nu
   if (average === null || count === 0) return null;
   return `★ ${average.toFixed(1)} (${count} rating${count === 1 ? '' : 's'})`;
 }
+
+/** A Date as the value a datetime-local input expects (the rider's own time zone, to the minute). */
+export const toLocalInput = (d: Date) =>
+  new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);

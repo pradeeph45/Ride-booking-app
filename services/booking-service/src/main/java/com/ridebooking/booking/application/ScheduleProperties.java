@@ -12,4 +12,8 @@ public record ScheduleProperties(
         /* ...and no further than this */
         @DefaultValue("30d") Duration maxAhead,
         /* the search for a driver starts this long before the pickup time */
-        @DefaultValue("10m") Duration leadTime) {}
+        @DefaultValue("10m") Duration leadTime,
+        /* still no driver this long before the pickup time: the rider is warned and can change the time */
+        @DefaultValue("5m") Duration lateWarning,
+        /* a scheduled ride keeps searching until this long AFTER its pickup time, then closes as "no driver found" */
+        @DefaultValue("5m") Duration pickupGrace) {}

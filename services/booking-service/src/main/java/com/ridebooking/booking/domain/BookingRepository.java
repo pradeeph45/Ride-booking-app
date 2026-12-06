@@ -38,14 +38,20 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, JpaSpec
     Optional<Booking> lockForDispatch(@Param("id") UUID id, @Param("now") Instant now);
 
     /** Rides that have waited longer than the search window. A plain read: each is re-checked under a lock. */
-    @Query(value = "SELECT b.* FROM bookings b WHERE b.status = 'REQUESTED' AND COALESCE(b.search_started_at, b.created_at) <= :cutoff "
+    @Query(value = "SELECT b.* FROM bookings b WHERE b.status = 'REQUESTED' AND ("
+            + "(b.scheduled_for IS NULL AND b.created_at <= :cutoff) "
+            + "OR (b.scheduled_for IS NOT NULL AND b.scheduled_for <= :scheduledCutoff)) "
             + "ORDER BY b.created_at LIMIT :limit", nativeQuery = true)
-    List<Booking> findUnmatchedSince(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
+    List<Booking> findUnmatchedSince(@Param("cutoff") Instant cutoff, @Param("scheduledCutoff") Instant scheduledCutoff,
+                                     @Param("limit") int limit);
 
     /** Locks one still-waiting ride for expiry; SKIP LOCKED so a concurrent accept or cancel simply wins. */
-    @Query(value = "SELECT b.* FROM bookings b WHERE b.id = :id AND b.status = 'REQUESTED' AND COALESCE(b.search_started_at, b.created_at) <= :cutoff "
+    @Query(value = "SELECT b.* FROM bookings b WHERE b.id = :id AND b.status = 'REQUESTED' AND ("
+            + "(b.scheduled_for IS NULL AND b.created_at <= :cutoff) "
+            + "OR (b.scheduled_for IS NOT NULL AND b.scheduled_for <= :scheduledCutoff)) "
             + "FOR UPDATE SKIP LOCKED", nativeQuery = true)
-    Optional<Booking> lockForExpiry(@Param("id") UUID id, @Param("cutoff") Instant cutoff);
+    Optional<Booking> lockForExpiry(@Param("id") UUID id, @Param("cutoff") Instant cutoff,
+                                    @Param("scheduledCutoff") Instant scheduledCutoff);
 
     /** Of these drivers, the ones who already have a ride in progress and so must not be offered another. */
     @Query("select distinct b.driverId from Booking b where b.driverId in :ids and b.status in "
@@ -76,4 +82,37 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, JpaSpec
     @Query(value = "SELECT b.* FROM bookings b WHERE b.driver_id = :driverId AND b.status IN ('MATCHED','ARRIVED','STARTED') "
             + "FOR UPDATE", nativeQuery = true)
     List<Booking> lockActiveFor(@Param("driverId") UUID driverId);
+
+    /** Scheduled rides whose driver search has opened and whose rider has not yet been told. */
+    @Query(value = "SELECT b.* FROM bookings b WHERE b.status = 'REQUESTED' AND b.scheduled_for IS NOT NULL "
+            + "AND b.search_started_at <= :now AND b.search_notified_at IS NULL ORDER BY b.search_started_at LIMIT :limit",
+            nativeQuery = true)
+    List<Booking> findScheduledSearchOpened(@Param("now") Instant now, @Param("limit") int limit);
+
+    /** Scheduled rides still without a driver and close to pickup, whose rider has not yet been warned. */
+    @Query(value = "SELECT b.* FROM bookings b WHERE b.status = 'REQUESTED' AND b.scheduled_for IS NOT NULL "
+            + "AND b.scheduled_for <= :threshold AND b.scheduled_for > :now AND b.search_started_at <= :now "
+            + "AND b.late_warning_at IS NULL ORDER BY b.scheduled_for LIMIT :limit", nativeQuery = true)
+    List<Booking> findScheduledRunningLate(@Param("threshold") Instant threshold, @Param("now") Instant now,
+                                           @Param("limit") int limit);
+
+    /** Claims the "search started" notice. 1 = this caller won it (and must send it), 0 = someone else already did. */
+    @Modifying
+    @Query(value = "UPDATE bookings SET search_notified_at = :now WHERE id = :id AND search_notified_at IS NULL "
+            + "AND status = 'REQUESTED'", nativeQuery = true)
+    int markSearchNotified(@Param("id") UUID id, @Param("now") Instant now);
+
+    /** Claims the "still looking" warning, with the same 1-or-0 meaning. */
+    @Modifying
+    @Query(value = "UPDATE bookings SET late_warning_at = :now WHERE id = :id AND late_warning_at IS NULL "
+            + "AND status = 'REQUESTED'", nativeQuery = true)
+    int markLateWarned(@Param("id") UUID id, @Param("now") Instant now);
+
+    /** A new pickup time starts the notices over. */
+    @Modifying
+    @Query(value = "UPDATE bookings SET search_notified_at = NULL, late_warning_at = NULL WHERE id = :id", nativeQuery = true)
+    int clearScheduleNotices(@Param("id") UUID id);
+
+    /** Everyone who shares a car group (any status; the caller filters). */
+    List<Booking> findByPoolGroupId(UUID poolGroupId);
 }

@@ -5,6 +5,7 @@ import com.ridebooking.booking.api.dto.BookingResponse;
 import com.ridebooking.booking.api.dto.CompleteRequest;
 import com.ridebooking.booking.api.dto.CreateBookingRequest;
 import com.ridebooking.booking.api.dto.FareEstimateRequest;
+import com.ridebooking.booking.api.dto.RescheduleRequest;
 import com.ridebooking.booking.api.dto.FareQuoteResponse;
 import com.ridebooking.booking.application.BookingPage;
 import com.ridebooking.booking.application.BookingService;
@@ -70,6 +71,13 @@ public class BookingController {
         return result.replayed()
                 ? ResponseEntity.ok().header("Idempotent-Replayed", "true").body(body)
                 : ResponseEntity.status(HttpStatus.CREATED).body(body);
+    }
+
+    /** Moves a scheduled ride to a new pickup time (only while no driver has it). */
+    @PostMapping("/{id}/reschedule")
+    public BookingResponse reschedule(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                                      @Valid @RequestBody RescheduleRequest request) {
+        return views.of(CurrentUser.from(jwt).id(), service.reschedule(id, CurrentUser.from(jwt), request.scheduledFor()));
     }
 
     @PostMapping("/{id}/cancel")

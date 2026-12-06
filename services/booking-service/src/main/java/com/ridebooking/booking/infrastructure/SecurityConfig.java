@@ -43,7 +43,7 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/webhooks/stripe").permitAll()
                         // rider-only
                         .requestMatchers(HttpMethod.POST, "/bookings", "/bookings/estimate").hasRole("RIDER")
-                        .requestMatchers(HttpMethod.POST, "/bookings/*/cancel").hasRole("RIDER")
+                        .requestMatchers(HttpMethod.POST, "/bookings/*/cancel", "/bookings/*/reschedule").hasRole("RIDER")
                         .requestMatchers(HttpMethod.GET, "/bookings/*/cancellation-fee").hasRole("RIDER")
                         // admin-only: money going back to a rider
                         .requestMatchers(HttpMethod.POST, "/bookings/*/refunds").hasRole("ADMIN")

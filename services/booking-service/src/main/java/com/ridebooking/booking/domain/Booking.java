@@ -113,11 +113,11 @@ public class Booking {
     private BigDecimal cancellationFee;
 
     /** The pickup time the rider asked for; null for a ride requested now. */
-    @Column(name = "scheduled_for", updatable = false)
+    @Column(name = "scheduled_for")
     private Instant scheduledFor;
 
     /** When the search for a driver starts (scheduled rides only); the "no driver found" window counts from here. */
-    @Column(name = "search_started_at", updatable = false)
+    @Column(name = "search_started_at")
     private Instant searchStartedAt;
 
     /** True for a parcel delivery (the details live in ParcelDetails). Fixed at creation. */
@@ -183,6 +183,23 @@ public class Booking {
             b.dispatchAfter = searchStart; // matching leaves the ride alone until then
         }
         return b;
+    }
+
+    /**
+     * Moves a scheduled ride to a new pickup time. Only the owner may, and only while no driver has it. Matching is held
+     * off until the new search start.
+     */
+    public void reschedule(UUID rider, Instant newPickup, Instant searchStart, Instant now) {
+        if (!riderId.equals(rider)) {
+            throw new BookingAccessDeniedException("Not your booking");
+        }
+        if (scheduledFor == null || status != BookingStatus.REQUESTED) {
+            throw new RescheduleNotAllowedException();
+        }
+        this.scheduledFor = newPickup;
+        this.searchStartedAt = searchStart;
+        this.dispatchAfter = searchStart;
+        this.updatedAt = now;
     }
 
     /** Marks a brand-new booking as a shared ride. Call before it is first saved. */

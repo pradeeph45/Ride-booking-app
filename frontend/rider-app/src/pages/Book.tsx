@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError } from '../auth/api';
 import { RetryKey } from '../auth/idempotency';
+import { toLocalInput } from '../ui/format';
 import {
   SERVICE_ICONS, SERVICE_LABELS, SERVICE_TAGLINES, PARCEL_SIZE_LABELS, createBooking, estimateFares, formatMoney,
   type FareQuote, type ParcelInput, type ParcelSize, type Place, type ServiceType,
@@ -16,9 +17,6 @@ const DEFAULT_DROP = { lat: '12.9352', lng: '77.6245', address: 'Koramangala' };
 
 type Fields = { lat: string; lng: string; address: string };
 
-/** A Date as the value a datetime-local input expects (local time, to the minute). */
-const toLocalInput = (d: Date) =>
-  new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 const toPlace = (f: Fields): Place => ({ lat: Number(f.lat), lng: Number(f.lng), address: f.address || undefined });
 const toLatLng = (f: Fields): LatLng | null =>
   isValidLatLng(Number(f.lat), Number(f.lng)) && f.lat !== '' && f.lng !== '' ? { lat: Number(f.lat), lng: Number(f.lng) } : null;

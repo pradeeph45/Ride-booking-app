@@ -35,9 +35,9 @@ public class DriverEarningsController {
     public record DayResponse(String date, Totals totals) {
     }
 
-    public record EarningsResponse(String currency, String from, String to, Totals total, Totals unpaid, List<DayResponse> days) {
+    public record EarningsResponse(String currency, String from, String to, Totals total, Totals unpaid, int awaitingPayment, List<DayResponse> days) {
         static EarningsResponse from(Summary s) {
-            return new EarningsResponse(s.currency(), s.from().toString(), s.to().toString(), s.total(), s.unpaid(),
+            return new EarningsResponse(s.currency(), s.from().toString(), s.to().toString(), s.total(), s.unpaid(), s.awaitingPayment(),
                     s.perDay().entrySet().stream().map(e -> new DayResponse(e.getKey().toString(), e.getValue())).toList());
         }
     }

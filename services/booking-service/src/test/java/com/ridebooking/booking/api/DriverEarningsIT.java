@@ -35,8 +35,14 @@ class DriverEarningsIT extends BookingIntegrationTest {
         return b.array();
     }
 
+    /** Makes the trip's fare, and the amount the rider was charged for it, exactly this. */
     private void setFare(UUID trip, String fare) {
         jdbc.update("UPDATE bookings SET final_fare = ? WHERE id = ?", new BigDecimal(fare), uuidBytes(trip));
+        jdbc.update("UPDATE payments SET amount = ? WHERE booking_id = ?", new BigDecimal(fare), uuidBytes(trip));
+    }
+
+    private String paymentStatusOf(UUID trip) {
+        return jdbc.queryForObject("SELECT status FROM payments WHERE booking_id = ?", String.class, (Object) uuidBytes(trip));
     }
 
     @Test
@@ -105,6 +111,42 @@ class DriverEarningsIT extends BookingIntegrationTest {
         mvc.perform(get("/driver/earnings").with(driver(dave)))
                 .andExpect(jsonPath("$.unpaid.trips").value(1));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM driver_payouts", Integer.class)).isZero();
+    }
+
+    @Test
+    void aTripWhoseChargeWasDeclinedEarnsNothingUntilTheRiderPays() throws Exception {
+        gateway.mode(com.ridebooking.booking.FakePaymentGateway.Mode.DECLINE);
+        UUID unpaid = completedTrip(dave);
+        gateway.mode(com.ridebooking.booking.FakePaymentGateway.Mode.APPROVE);
+        assertThat(paymentStatusOf(unpaid)).isEqualTo("FAILED");
+        jdbc.update("UPDATE payments SET amount = 500.00 WHERE booking_id = ?", (Object) uuidBytes(unpaid));
+
+        mvc.perform(get("/driver/earnings").with(driver(dave)))
+                .andExpect(jsonPath("$.total.trips").value(0))
+                .andExpect(jsonPath("$.unpaid.trips").value(0))
+                .andExpect(jsonPath("$.awaitingPayment").value(1));
+        mvc.perform(post("/driver/payouts").with(driver(dave))).andExpect(status().isConflict());
+
+        jdbc.update("UPDATE payments SET status = 'SUCCEEDED' WHERE booking_id = ?", (Object) uuidBytes(unpaid)); // the rider paid
+        mvc.perform(post("/driver/payouts").with(driver(dave)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.gross").value(500.00));
+    }
+
+    @Test
+    void aRefundedTripEarnsOnlyWhatTheRiderKept() throws Exception {
+        UUID a = completedTrip(dave);
+        UUID b = completedTrip(dave);
+        setFare(a, "400.00");
+        setFare(b, "300.00");
+        jdbc.update("UPDATE payments SET refunded_amount = 100.00 WHERE booking_id = ?", (Object) uuidBytes(a)); // part refund
+        jdbc.update("UPDATE payments SET refunded_amount = 300.00 WHERE booking_id = ?", (Object) uuidBytes(b)); // full refund
+
+        mvc.perform(post("/driver/payouts").with(driver(dave)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.trips").value(1))      // the fully refunded trip is not counted
+                .andExpect(jsonPath("$.gross").value(300.00)) // 400 charged less 100 refunded
+                .andExpect(jsonPath("$.net").value(240.00));
     }
 
     @Test

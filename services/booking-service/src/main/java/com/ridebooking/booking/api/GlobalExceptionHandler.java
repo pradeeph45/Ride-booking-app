@@ -106,6 +106,12 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("RESCHEDULE_NOT_ALLOWED", e.getMessage()));
     }
 
+    /** Nothing to cash out, or less than the minimum. */
+    @ExceptionHandler(com.ridebooking.booking.application.PayoutNotAllowedException.class)
+    ResponseEntity<ApiError> payoutNotAllowed(com.ridebooking.booking.application.PayoutNotAllowedException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of("PAYOUT_NOT_ALLOWED", e.getMessage()));
+    }
+
     /** The price went up since the rider looked: they must confirm the new one. */
     @ExceptionHandler(com.ridebooking.booking.application.FareChangedException.class)
     ResponseEntity<ApiError> fareChanged(com.ridebooking.booking.application.FareChangedException e) {

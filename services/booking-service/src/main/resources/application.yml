@@ -64,6 +64,9 @@ ridebooking:
     max-riders: 3               # most riders in one car
     pickup-radius-km: 1.0       # a new rider's pickup must be this close to everyone in the car
     drop-radius-km: 1.5
+  earnings:
+    commission-rate: 0.20       # the platform keeps this share of each fare
+    min-payout: 100.00          # the smallest cash-out, after commission
   parcel:
     small-multiplier: 1.00      # a parcel costs the vehicle's ride fare times this, by size
     medium-multiplier: 1.25

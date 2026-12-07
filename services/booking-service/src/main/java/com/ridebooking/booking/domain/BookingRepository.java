@@ -115,4 +115,18 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, JpaSpec
 
     /** Everyone who shares a car group (any status; the caller filters). */
     List<Booking> findByPoolGroupId(UUID poolGroupId);
+
+    /** A driver's completed trips in a period (by completion time), for the earnings screen. */
+    List<Booking> findByDriverIdAndStatusAndCompletedAtGreaterThanEqualAndCompletedAtLessThan(
+            UUID driverId, BookingStatus status, Instant from, Instant to);
+
+    /** Completed trips the driver has not been paid for, locked so two payout requests take turns. */
+    @Query(value = "SELECT b.* FROM bookings b WHERE b.driver_id = :driverId AND b.status = 'COMPLETED' "
+            + "AND b.payout_id IS NULL AND b.final_fare IS NOT NULL FOR UPDATE", nativeQuery = true)
+    List<Booking> lockUnpaidTrips(@Param("driverId") UUID driverId);
+
+    /** Marks trips as paid by a payout. Only rows still unpaid are touched. */
+    @Modifying
+    @Query(value = "UPDATE bookings SET payout_id = :payoutId WHERE id IN (:ids) AND payout_id IS NULL", nativeQuery = true)
+    int attachToPayout(@Param("payoutId") UUID payoutId, @Param("ids") List<UUID> ids);
 }

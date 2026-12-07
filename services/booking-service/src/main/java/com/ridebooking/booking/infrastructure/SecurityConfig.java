@@ -50,7 +50,7 @@ class SecurityConfig {
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .requestMatchers("/payments/method/**").hasRole("RIDER")
                         // driver-only
-                        .requestMatchers("/offers/**").hasRole("DRIVER")
+                        .requestMatchers("/offers/**", "/driver/**").hasRole("DRIVER")
                         .requestMatchers(HttpMethod.POST, "/bookings/*/arrive", "/bookings/*/start", "/bookings/*/complete",
                                 "/bookings/*/driver-cancel", "/bookings/*/no-show").hasRole("DRIVER")
                         // everything else (view one booking, history) just needs a valid user token

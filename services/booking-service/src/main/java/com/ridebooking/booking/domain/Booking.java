@@ -120,6 +120,14 @@ public class Booking {
     @Column(name = "search_started_at")
     private Instant searchStartedAt;
 
+    /** When the trip was completed; earnings are counted by this date. */
+    @Column(name = "completed_at")
+    private Instant completedAt;
+
+    /** The payout that paid the driver for this trip; null until they cash out. Set only by the payout service. */
+    @Column(name = "payout_id", columnDefinition = "BINARY(16)", insertable = false, updatable = false)
+    private UUID payoutId;
+
     /** True for a parcel delivery (the details live in ParcelDetails). Fixed at creation. */
     @Column(name = "is_parcel", nullable = false, updatable = false)
     private boolean parcel;
@@ -295,6 +303,7 @@ public class Booking {
         boolean changed = moveToUnlessAlready(BookingStatus.COMPLETED, now);
         if (changed) {
             boolean metered = source == FareSource.METERED && fare != null;
+            this.completedAt = now;
             this.finalFare = metered ? fare : estimatedFare;
             this.fareSource = metered ? FareSource.METERED : FareSource.ESTIMATE;
             this.actualDistanceKm = metered ? actualKm : null;
@@ -360,6 +369,8 @@ public class Booking {
     public UUID getId() { return id; }
     public UUID getRiderId() { return riderId; }
     public UUID getDriverId() { return driverId; }
+    public Instant getCompletedAt() { return completedAt; }
+    public UUID getPayoutId() { return payoutId; }
     public ServiceType getServiceType() { return serviceType; }
     public BookingStatus getStatus() { return status; }
     public Place getPickup() { return pickup; }

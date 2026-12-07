@@ -21,11 +21,14 @@ public class EventOutbox {
     private final OutboxRepository outbox;
     private final NotificationProperties props;
     private final Clock clock;
+    private final ReceiverNotices receiverNotices;
 
-    public EventOutbox(OutboxRepository outbox, NotificationProperties props, Clock clock) {
+    public EventOutbox(OutboxRepository outbox, NotificationProperties props, Clock clock,
+                       ReceiverNotices receiverNotices) {
         this.outbox = outbox;
         this.props = props;
         this.clock = clock;
+        this.receiverNotices = receiverNotices;
     }
 
     /** A booking just moved to its current status. Statuses nobody needs to hear about (REQUESTED) record nothing. */
@@ -43,6 +46,9 @@ public class EventOutbox {
         };
         if (type != null) {
             save(type, b, type == Type.TRIP_COMPLETED || type == Type.PARCEL_DELIVERED ? b.getFinalFare() : null, null);
+        }
+        if (b.isParcel()) {
+            receiverNotices.parcelStatusChanged(b);
         }
     }
 

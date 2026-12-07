@@ -122,4 +122,16 @@ class SurgePricingIT extends BookingIntegrationTest {
 
         assertThat(miniSurge()).isEqualTo(1.0);
     }
+
+    @Test
+    void theKillSwitchStopsSurgeAtOnceAndDeletingItBringsSurgeBack() throws Exception {
+        crowd(6);
+        assertThat(miniSurge()).isGreaterThan(1.0);
+
+        redis.opsForValue().set("surge:disabled", "1");
+        assertThat(miniSurge()).isEqualTo(1.0);
+
+        redis.delete("surge:disabled");
+        assertThat(miniSurge()).isGreaterThan(1.0);
+    }
 }

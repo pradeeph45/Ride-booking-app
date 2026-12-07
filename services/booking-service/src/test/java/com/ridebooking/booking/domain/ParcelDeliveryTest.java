@@ -105,8 +105,9 @@ class ParcelDeliveryTest {
                 new com.ridebooking.booking.application.PoolProperties(new BigDecimal("0.70"), 3, 1.0, 1.5), null,
                 new com.ridebooking.booking.application.surge.SurgeService(
                         new com.ridebooking.booking.application.surge.SurgeProperties(false, 3, 5, Duration.ofMinutes(10),
-                                Duration.ofSeconds(30), 1.5, new BigDecimal("1.20"), 2.5, new BigDecimal("1.50"), 4, new BigDecimal("2.00")),
-                        null, null, Clock.systemUTC())); // surge off: it never touches the repository or the directory
+                                Duration.ofSeconds(30), 1.5, new BigDecimal("1.20"), 2.5, new BigDecimal("1.50"), 4, new BigDecimal("2.00"),
+                                new BigDecimal("2.00"), 3),
+                        null, null, Clock.systemUTC(), null)); // surge off: it never touches the repository or the directory
 
         FareQuote ride = service.estimate(A, B).stream().filter(q -> q.serviceType() == ServiceType.AUTO).findFirst().orElseThrow();
         List<FareQuote> medium = service.estimate(A, B, ParcelSize.MEDIUM);

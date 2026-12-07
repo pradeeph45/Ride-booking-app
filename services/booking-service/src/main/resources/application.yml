@@ -59,6 +59,8 @@ ridebooking:
     tier2-multiplier: 1.50
     tier3-ratio: 4
     tier3-multiplier: 2.00
+    max-multiplier: 2.00        # hard cap: no fare is ever multiplied by more than this
+    min-open-requests: 3        # fewer waiting requests than this is never a surge
   pool:
     fare-multiplier: 0.70       # a shared ride costs the normal fare times this
     max-riders: 3               # most riders in one car

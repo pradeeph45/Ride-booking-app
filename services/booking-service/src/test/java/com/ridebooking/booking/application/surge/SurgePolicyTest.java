@@ -12,7 +12,8 @@ class SurgePolicyTest {
 
     static SurgeProperties props() {
         return new SurgeProperties(true, 3, 5, Duration.ofMinutes(10), Duration.ofSeconds(30),
-                1.5, new BigDecimal("1.20"), 2.5, new BigDecimal("1.50"), 4, new BigDecimal("2.00"));
+                1.5, new BigDecimal("1.20"), 2.5, new BigDecimal("1.50"), 4, new BigDecimal("2.00"),
+                new BigDecimal("2.00"), 3);
     }
 
     @Test
@@ -38,7 +39,8 @@ class SurgePolicyTest {
     @Test
     void aMisconfiguredTierCanNeverDiscountAFare() {
         SurgeProperties bad = new SurgeProperties(true, 3, 5, Duration.ofMinutes(10), Duration.ofSeconds(30),
-                1.0, new BigDecimal("0.50"), 2.5, new BigDecimal("1.50"), 4, new BigDecimal("2.00"));
+                1.0, new BigDecimal("0.50"), 2.5, new BigDecimal("1.50"), 4, new BigDecimal("2.00"),
+                new BigDecimal("2.00"), 3);
 
         assertThat(SurgePolicy.multiplier(2, 1, bad)).isEqualByComparingTo("1.00");
     }
@@ -55,5 +57,31 @@ class SurgePolicyTest {
         assertThat(surged.fare()).isEqualByComparingTo(normal.fare().multiply(new BigDecimal("1.50")).setScale(2, java.math.RoundingMode.HALF_UP));
         assertThat(wild.fare()).isEqualByComparingTo("300.00"); // 1.5 x the estimate, whatever the meter says
         assertThat(wild.capped()).isTrue();
+    }
+
+    @Test
+    void theFareIsNeverMultipliedByMoreThanTheCap() {
+        SurgeProperties capped = new SurgeProperties(true, 3, 5, Duration.ofMinutes(10), Duration.ofSeconds(30),
+                1.5, new BigDecimal("1.20"), 2.5, new BigDecimal("1.50"), 4, new BigDecimal("2.00"),
+                new BigDecimal("1.40"), 3);
+
+        assertThat(SurgePolicy.multiplier(3, 2, capped)).isEqualByComparingTo("1.20"); // under the cap: unchanged
+        assertThat(SurgePolicy.multiplier(5, 2, capped)).isEqualByComparingTo("1.40"); // tier says 1.50, cap says 1.40
+        assertThat(SurgePolicy.multiplier(100, 1, capped)).isEqualByComparingTo("1.40");
+    }
+
+    @Test
+    void aCapBelowOneCannotDiscountEither() {
+        SurgeProperties silly = new SurgeProperties(true, 3, 5, Duration.ofMinutes(10), Duration.ofSeconds(30),
+                1.5, new BigDecimal("1.20"), 2.5, new BigDecimal("1.50"), 4, new BigDecimal("2.00"),
+                new BigDecimal("0.50"), 3);
+
+        assertThat(SurgePolicy.multiplier(10, 1, silly)).isEqualByComparingTo("1.00");
+    }
+
+    @Test
+    void aHandfulOfRequestsIsNotASurgeEvenWithNoDrivers() {
+        assertThat(SurgePolicy.multiplier(2, 0, props())).isEqualByComparingTo("1.00"); // below the 3-request minimum
+        assertThat(SurgePolicy.multiplier(3, 0, props())).isEqualByComparingTo("1.50"); // 3 requests, no drivers: tier 2
     }
 }

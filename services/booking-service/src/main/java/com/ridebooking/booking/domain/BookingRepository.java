@@ -122,8 +122,11 @@ public interface BookingRepository extends JpaRepository<Booking, UUID>, JpaSpec
 
     /** Completed trips the driver has not been paid for, locked so two payout requests take turns. */
     @Query(value = "SELECT b.* FROM bookings b WHERE b.driver_id = :driverId AND b.status = 'COMPLETED' "
-            + "AND b.payout_id IS NULL AND b.final_fare IS NOT NULL FOR UPDATE", nativeQuery = true)
+            + "AND b.payout_id IS NULL FOR UPDATE", nativeQuery = true)
     List<Booking> lockUnpaidTrips(@Param("driverId") UUID driverId);
+
+    /** Every completed trip the driver was not yet paid for up to {@code to} (any age), for the "waiting" figures. */
+    List<Booking> findByDriverIdAndStatusAndPayoutIdIsNull(UUID driverId, BookingStatus status);
 
     /** Marks trips as paid by a payout. Only rows still unpaid are touched. */
     @Modifying

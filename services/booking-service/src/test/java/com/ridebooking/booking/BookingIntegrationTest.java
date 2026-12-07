@@ -78,6 +78,11 @@ public abstract class BookingIntegrationTest {
         }
 
         @Bean
+        RecordingReceiverNotifier receiverNotifier() {
+            return new RecordingReceiverNotifier();
+        }
+
+        @Bean
         @Primary
         FakePaymentGateway fakePaymentGateway() {
             return new FakePaymentGateway();
@@ -99,6 +104,7 @@ public abstract class BookingIntegrationTest {
     @Autowired protected MutableClock clock;
     @Autowired protected FakeDriverDirectory directory;
     @Autowired protected FakePaymentGateway gateway;
+    @Autowired protected RecordingReceiverNotifier receiverTexts;
     @Autowired protected com.ridebooking.booking.domain.PaymentRepository payments;
     @Autowired protected com.ridebooking.booking.domain.InvoiceRepository invoices;
     @Autowired protected com.ridebooking.booking.domain.RefundRepository refunds;
@@ -121,12 +127,14 @@ public abstract class BookingIntegrationTest {
         jdbc.update("UPDATE invoice_counter SET last_number = 0");
         jdbc.update("UPDATE credit_note_counter SET last_number = 0");
         gateway.clear();
+        receiverTexts.clear();
         ratings.deleteAll();
         ratingStats.deleteAll();
         offers.deleteAll();
         history.deleteAll();
         jdbc.update("DELETE FROM parcel_details");
         bookings.deleteAll();
+        jdbc.update("DELETE FROM driver_payouts");
         redis.getConnectionFactory().getConnection().serverCommands().flushAll();
         directory.clear();
     }

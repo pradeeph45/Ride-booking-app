@@ -43,14 +43,14 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/webhooks/stripe").permitAll()
                         // rider-only
                         .requestMatchers(HttpMethod.POST, "/bookings", "/bookings/estimate").hasRole("RIDER")
-                        .requestMatchers(HttpMethod.POST, "/bookings/*/cancel").hasRole("RIDER")
+                        .requestMatchers(HttpMethod.POST, "/bookings/*/cancel", "/bookings/*/reschedule").hasRole("RIDER")
                         .requestMatchers(HttpMethod.GET, "/bookings/*/cancellation-fee").hasRole("RIDER")
                         // admin-only: money going back to a rider
                         .requestMatchers(HttpMethod.POST, "/bookings/*/refunds").hasRole("ADMIN")
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .requestMatchers("/payments/method/**").hasRole("RIDER")
                         // driver-only
-                        .requestMatchers("/offers/**").hasRole("DRIVER")
+                        .requestMatchers("/offers/**", "/driver/**").hasRole("DRIVER")
                         .requestMatchers(HttpMethod.POST, "/bookings/*/arrive", "/bookings/*/start", "/bookings/*/complete",
                                 "/bookings/*/driver-cancel", "/bookings/*/no-show").hasRole("DRIVER")
                         // everything else (view one booking, history) just needs a valid user token

@@ -193,4 +193,44 @@ class ParcelDeliveryIT extends BookingIntegrationTest {
         assertThat(again).isEqualTo(first);
         assertThat(bookings.count()).isEqualTo(1);
     }
+
+    // ---- the receiver is texted
+
+    @Test
+    void theReceiverIsToldTheCodeWhenTheParcelIsCollectedAndWhenItIsDelivered() throws Exception {
+        UUID parcel = collectedParcel();
+        String code = deliveryCodeSeenBy(alice, parcel);
+
+        assertThat(receiverTexts.sent()).hasSize(1);
+        assertThat(receiverTexts.sent().get(0).phone()).isEqualTo("+919800000002");
+        assertThat(receiverTexts.sent().get(0).message()).contains("Ravi").contains("Asha").contains(code);
+
+        complete(parcel, dave, code).andExpect(status().isOk());
+        complete(parcel, dave, null).andExpect(status().isOk()); // a retry
+
+        assertThat(receiverTexts.sent()).hasSize(2); // delivered, once
+        assertThat(receiverTexts.sent().get(1).message()).contains("delivered").doesNotContain(code);
+    }
+
+    @Test
+    void aWrongCodeSendsNothingToTheReceiverAndAnOrdinaryRideNeverTextsAnyone() throws Exception {
+        UUID parcel = collectedParcel();
+        receiverTexts.clear();
+
+        complete(parcel, dave, wrongCodeFor(deliveryCodeSeenBy(alice, parcel))).andExpect(status().isUnprocessableEntity());
+        assertThat(receiverTexts.sent()).isEmpty();
+
+        startedTrip(UUID.randomUUID(), UUID.randomUUID());
+        assertThat(receiverTexts.sent()).isEmpty();
+    }
+
+    @Test
+    void aTextingProviderThatIsDownNeverBlocksTheDelivery() throws Exception {
+        receiverTexts.failing(true);
+        UUID parcel = collectedParcel(); // pickup still works with the provider down
+        String code = deliveryCodeSeenBy(alice, parcel);
+
+        complete(parcel, dave, code).andExpect(status().isOk());
+        assertThat(bookings.findById(parcel).orElseThrow().getStatus()).isEqualTo(BookingStatus.COMPLETED);
+    }
 }

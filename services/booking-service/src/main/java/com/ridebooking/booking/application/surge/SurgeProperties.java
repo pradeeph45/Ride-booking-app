@@ -27,4 +27,8 @@ public record SurgeProperties(
         @DefaultValue("2.5") double tier2Ratio,
         @DefaultValue("1.50") BigDecimal tier2Multiplier,
         @DefaultValue("4") double tier3Ratio,
-        @DefaultValue("2.00") BigDecimal tier3Multiplier) {}
+        @DefaultValue("2.00") BigDecimal tier3Multiplier,
+        /* safeguards: the fare is never multiplied by more than this, whatever the tiers say */
+        @DefaultValue("2.00") BigDecimal maxMultiplier,
+        /* and no surge at all unless at least this many requests are waiting, so one or two requests never move the price */
+        @DefaultValue("3") int minOpenRequests) {}

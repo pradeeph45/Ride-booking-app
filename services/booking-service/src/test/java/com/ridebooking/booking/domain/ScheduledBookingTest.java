@@ -23,7 +23,8 @@ class ScheduledBookingTest {
     static final Instant NOW = Instant.parse("2026-06-01T10:00:00Z");
     static final Place A = Place.of(12.9756, 77.6050, "A");
     static final Place B = Place.of(12.9352, 77.6245, "B");
-    static final ScheduleProperties RULES = new ScheduleProperties(Duration.ofMinutes(15), Duration.ofDays(30), Duration.ofMinutes(10));
+    static final ScheduleProperties RULES = new ScheduleProperties(Duration.ofMinutes(15), Duration.ofDays(30), Duration.ofMinutes(10),
+            Duration.ofMinutes(5), Duration.ofMinutes(5));
 
     private Booking scheduled(Instant pickupAt) {
         FareQuote quote = new FareQuote(ServiceType.CAR_MINI, new BigDecimal("6.40"), 16, new BigDecimal("148.50"), "INR");

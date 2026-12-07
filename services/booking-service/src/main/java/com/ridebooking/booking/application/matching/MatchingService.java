@@ -49,12 +49,16 @@ public class MatchingService {
     private final RankingProperties ranking;
     private final com.ridebooking.booking.domain.BookingStatusChangeRepository history;
     private final com.ridebooking.booking.application.pool.PoolService pools;
+    private final com.ridebooking.booking.application.ScheduleProperties scheduling;
+    private final com.ridebooking.booking.application.notifications.EventOutbox events;
 
     public MatchingService(BookingService bookingService, BookingRepository bookings, RideOfferRepository offers, DriverDirectory directory,
                            DriverReservations reservations, MatchingProperties props, Clock clock, TransactionTemplate tx,
                            com.ridebooking.booking.domain.RatingStatsRepository ratingStats, RankingProperties ranking,
                            com.ridebooking.booking.domain.BookingStatusChangeRepository history,
-                           com.ridebooking.booking.application.pool.PoolService pools) {
+                           com.ridebooking.booking.application.pool.PoolService pools,
+                           com.ridebooking.booking.application.ScheduleProperties scheduling,
+                           com.ridebooking.booking.application.notifications.EventOutbox events) {
         this.bookings = bookings;
         this.offers = offers;
         this.directory = directory;
@@ -67,12 +71,15 @@ public class MatchingService {
         this.ranking = ranking;
         this.history = history;
         this.pools = pools;
+        this.scheduling = scheduling;
+        this.events = events;
     }
 
     /** One matching pass: expire stale offers, then offer every waiting ride to a driver. Returns offers created. */
     public int tick() {
         expireDueOffers();
         expireUnmatchedRides();
+        notifyScheduledRides();
         int created = 0;
         for (Booking ride : bookings.findDispatchCandidates(clock.instant(), RIDES_PER_TICK)) {
             try {
@@ -91,12 +98,45 @@ public class MatchingService {
 
     /** A ride nobody accepted within the search window is closed, so the rider is told rather than left waiting. */
     void expireUnmatchedRides() {
-        Instant cutoff = clock.instant().minus(props.unmatchedTimeout());
-        for (Booking ride : bookings.findUnmatchedSince(cutoff, EXPIRIES_PER_TICK)) {
+        Instant now = clock.instant();
+        Instant cutoff = now.minus(props.unmatchedTimeout());
+        // a scheduled ride keeps searching until a little after its pickup time instead of giving up a few minutes in
+        Instant scheduledCutoff = now.minus(scheduling.pickupGrace());
+        for (Booking ride : bookings.findUnmatchedSince(cutoff, scheduledCutoff, EXPIRIES_PER_TICK)) {
             try {
-                bookingService.expireIfUnmatched(ride.getId(), cutoff);
+                bookingService.expireIfUnmatched(ride.getId(), cutoff, scheduledCutoff);
             } catch (RuntimeException e) {
                 log.warn("Could not expire an unmatched ride; it will be retried on a later pass", e);
+            }
+        }
+    }
+
+    /**
+     * Tells riders of scheduled rides when the driver search opens, and warns them if there is still no driver close
+     * to pickup. Each notice is claimed with one atomic UPDATE, so several instances running this send it exactly once.
+     */
+    void notifyScheduledRides() {
+        Instant now = clock.instant();
+        for (Booking ride : bookings.findScheduledSearchOpened(now, EXPIRIES_PER_TICK)) {
+            try {
+                tx.executeWithoutResult(status -> {
+                    if (bookings.markSearchNotified(ride.getId(), now) == 1) {
+                        events.scheduledSearchStarted(ride);
+                    }
+                });
+            } catch (RuntimeException e) {
+                log.warn("Could not send the search-started notice for a scheduled ride; it will be retried", e);
+            }
+        }
+        for (Booking ride : bookings.findScheduledRunningLate(now.plus(scheduling.lateWarning()), now, EXPIRIES_PER_TICK)) {
+            try {
+                tx.executeWithoutResult(status -> {
+                    if (bookings.markLateWarned(ride.getId(), now) == 1) {
+                        events.scheduledStillSearching(ride);
+                    }
+                });
+            } catch (RuntimeException e) {
+                log.warn("Could not send the still-looking warning for a scheduled ride; it will be retried", e);
             }
         }
     }

@@ -210,6 +210,25 @@ public class BookingService {
         }
     }
 
+    /**
+     * Moves a scheduled ride to a new pickup time. Allowed only for the rider, while no driver has the ride. Any offer
+     * made for the old time is withdrawn and the notices ("looking for your driver", "still looking") start over.
+     */
+    @Transactional
+    public Booking reschedule(UUID id, CurrentUser rider, Instant newPickup) {
+        requireRole(rider, CurrentUser.Role.RIDER);
+        Instant now = clock.instant();
+        validateSchedule(newPickup, now);
+        offerCleanup.cancelPendingFor(id); // offer first, then booking: the lock order accept and expiry use
+        Booking booking = bookings.findById(id).filter(b -> b.getRiderId().equals(rider.id()))
+                .orElseThrow(BookingNotFoundException::new);
+        booking.reschedule(rider.id(), newPickup, newPickup.minus(scheduling.leadTime()), now);
+        Booking saved = bookings.saveAndFlush(booking);
+        bookings.clearScheduleNotices(id);
+        events.rideRescheduled(saved);
+        return saved;
+    }
+
     private void validateSchedule(Instant scheduledFor, Instant now) {
         if (scheduledFor.isBefore(now.plus(scheduling.minNotice()))) {
             throw new InvalidScheduleException("Scheduled rides must be booked at least "
@@ -249,6 +268,9 @@ public class BookingService {
                     parcel.description(), parcel.notes()));
         }
         history.save(BookingStatusChange.of(booking.getId(), null, BookingStatus.REQUESTED, rider.id(), now));
+        if (booking.getScheduledFor() != null) {
+            events.rideScheduled(booking);
+        }
         return new CreateResult(booking, false);
     }
 
@@ -329,13 +351,23 @@ public class BookingService {
     public Booking accept(UUID id, CurrentUser driver) {
         requireRole(driver, CurrentUser.Role.DRIVER);
         Booking booking = bookings.findById(id).orElseThrow(BookingNotFoundException::new);
-        return change(booking, driver.id(), (b, now) -> {
+        boolean[] acceptedNow = {false};
+        Booking accepted = change(booking, driver.id(), (b, now) -> {
             boolean changed = b.assignDriver(driver.id(), now);
             if (changed && b.isPoolRequested()) {
                 b.joinPool(pools.groupFor(driver.id(), b)); // also refuses if this driver can no longer take another rider
             }
+            acceptedNow[0] = changed;
             return changed;
         });
+        if (acceptedNow[0] && accepted.isPoolRequested() && accepted.getPoolGroupId() != null) {
+            // riders already in this car are told someone joined (not on a repeat of the same accept: they were told then)
+            bookings.findByPoolGroupId(accepted.getPoolGroupId()).stream()
+                    .filter(m -> !m.getId().equals(accepted.getId()) && driver.id().equals(m.getDriverId()))
+                    .filter(m -> m.getStatus() == BookingStatus.MATCHED || m.getStatus() == BookingStatus.ARRIVED)
+                    .forEach(events::poolRiderJoined);
+        }
+        return accepted;
     }
 
     /**
@@ -474,8 +506,17 @@ public class BookingService {
      */
     @Transactional
     public boolean expireIfUnmatched(UUID id, Instant cutoff) {
+        return expireIfUnmatched(id, cutoff, cutoff);
+    }
+
+    /**
+     * @param cutoff          ordinary rides waiting since before this are closed
+     * @param scheduledCutoff scheduled rides whose pickup time is before this are closed (they keep searching until the pickup)
+     */
+    @Transactional
+    public boolean expireIfUnmatched(UUID id, Instant cutoff, Instant scheduledCutoff) {
         offerCleanup.cancelPendingFor(id);
-        Booking ride = bookings.lockForExpiry(id, cutoff).orElse(null);
+        Booking ride = bookings.lockForExpiry(id, cutoff, scheduledCutoff).orElse(null);
         if (ride == null) {
             org.springframework.transaction.interceptor.TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             return false;

@@ -46,6 +46,8 @@ ridebooking:
     min-notice: 15m             # a scheduled pickup must be at least this far ahead
     max-ahead: 30d
     lead-time: 10m              # the search for a driver starts this long before the pickup time
+    late-warning: 5m            # still no driver this long before pickup: warn the rider
+    pickup-grace: 5m            # a scheduled ride keeps searching until this long AFTER its pickup time
   surge:
     enabled: false              # OFF until the business chooses the numbers below
     demand-radius-km: 3         # open requests this close to the pickup count as demand
@@ -57,11 +59,16 @@ ridebooking:
     tier2-multiplier: 1.50
     tier3-ratio: 4
     tier3-multiplier: 2.00
+    max-multiplier: 2.00        # hard cap: no fare is ever multiplied by more than this
+    min-open-requests: 3        # fewer waiting requests than this is never a surge
   pool:
     fare-multiplier: 0.70       # a shared ride costs the normal fare times this
     max-riders: 3               # most riders in one car
     pickup-radius-km: 1.0       # a new rider's pickup must be this close to everyone in the car
     drop-radius-km: 1.5
+  earnings:
+    commission-rate: 0.20       # the platform keeps this share of each fare
+    min-payout: 100.00          # the smallest cash-out, after commission
   parcel:
     small-multiplier: 1.00      # a parcel costs the vehicle's ride fare times this, by size
     medium-multiplier: 1.25

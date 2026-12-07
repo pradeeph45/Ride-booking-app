@@ -14,6 +14,9 @@ public final class SurgePolicy {
      * @param drivers      available drivers near the pickup
      */
     public static BigDecimal multiplier(int openRequests, int drivers, SurgeProperties p) {
+        if (openRequests < p.minOpenRequests()) {
+            return NONE; // too little demand to call it a surge
+        }
         double ratio = (double) openRequests / Math.max(1, drivers); // no drivers at all counts as one, never a divide by zero
         BigDecimal m;
         if (ratio >= p.tier3Ratio()) {
@@ -25,6 +28,7 @@ public final class SurgePolicy {
         } else {
             return NONE;
         }
-        return m.max(NONE).setScale(2, java.math.RoundingMode.HALF_UP); // a misconfigured tier can never DISCOUNT a fare
+        // a misconfigured tier can never DISCOUNT a fare, and never goes above the hard cap
+        return m.max(NONE).min(p.maxMultiplier().max(NONE)).setScale(2, java.math.RoundingMode.HALF_UP);
     }
 }
